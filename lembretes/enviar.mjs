@@ -14,7 +14,7 @@
 // lembretes-robo@zl-motos (Workload Identity Federation, configurado no Cloud Shell).
 // FIREBASE_SERVICE_ACCOUNT (JSON) ainda funciona, se um dia preferir usar chave.
 // A hora é de Brasília (TZ=America/Sao_Paulo no workflow).
-import admin from 'firebase-admin';
+import { Firestore } from '@google-cloud/firestore';
 import webpush from 'web-push';
 
 const { FIREBASE_SERVICE_ACCOUNT, VAPID_PUBLICA, VAPID_PRIVADA } = process.env;
@@ -23,11 +23,11 @@ if (!VAPID_PUBLICA || !VAPID_PRIVADA) {
   console.warn('Robô desligado: cadastre VAPID_PUBLICA e VAPID_PRIVADA nos segredos do repositório.');
   process.exit(0);
 }
-admin.initializeApp(FIREBASE_SERVICE_ACCOUNT
-  ? { credential: admin.credential.cert(JSON.parse(FIREBASE_SERVICE_ACCOUNT)) }
-  : { credential: admin.credential.applicationDefault(), projectId: 'zl-motos' });
+// Sem FIREBASE_SERVICE_ACCOUNT: usa o login sem chave que o passo google-github-actions/auth preparou
+const db = FIREBASE_SERVICE_ACCOUNT
+  ? new Firestore({ projectId: 'zl-motos', credentials: JSON.parse(FIREBASE_SERVICE_ACCOUNT) })
+  : new Firestore({ projectId: 'zl-motos' });
 webpush.setVapidDetails('mailto:contato@zlmotos.com.br', VAPID_PUBLICA, VAPID_PRIVADA);
-const db = admin.firestore();
 
 const ATIVOS = new Set(['agendado', 'confirmado']);
 const LEMBRETE_PADRAO = 60;

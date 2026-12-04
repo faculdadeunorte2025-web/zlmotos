@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Manda as notificações da agenda da ZL Motos (roda no GitHub Actions a cada 5 minutos).",
   "dependencies": {
-    "firebase-admin": "^12.7.0",
+    "@google-cloud/firestore": "^7.11.0",
     "web-push": "^3.6.7"
   }
 }
