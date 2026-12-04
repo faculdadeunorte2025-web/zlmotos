@@ -17,8 +17,9 @@ import webpush from 'web-push';
 
 const { FIREBASE_SERVICE_ACCOUNT, VAPID_PUBLICA, VAPID_PRIVADA } = process.env;
 if (!FIREBASE_SERVICE_ACCOUNT || !VAPID_PUBLICA || !VAPID_PRIVADA) {
-  console.error('Faltam segredos: FIREBASE_SERVICE_ACCOUNT, VAPID_PUBLICA e VAPID_PRIVADA.');
-  process.exit(1);
+  // Sem os segredos ainda: sai sem erro (para o GitHub não mandar e-mail de falha a cada 5 min)
+  console.warn('Robô desligado: cadastre FIREBASE_SERVICE_ACCOUNT, VAPID_PUBLICA e VAPID_PRIVADA nos segredos do repositório.');
+  process.exit(0);
 }
 admin.initializeApp({ credential: admin.credential.cert(JSON.parse(FIREBASE_SERVICE_ACCOUNT)) });
 webpush.setVapidDetails('mailto:contato@zlmotos.com.br', VAPID_PUBLICA, VAPID_PRIVADA);
