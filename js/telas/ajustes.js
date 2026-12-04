@@ -3,6 +3,7 @@ import { S, salvarEmpresa, salvarConfig, salvarCategorias } from '../dados.js';
 import { auth, updatePassword, ler, docUsuario, getDocs, colUsuario } from '../firebase.js';
 import { moeda, esc, aviso, erro, lerForm, abrirModal, fecharModal, confirmar, hojeISO } from '../util.js';
 import { taxasCartao } from '../cartao.js';
+import { estadoNotificacao, textoEstado, pedirPermissao, testar } from '../notificacoes.js';
 
 const CAMPOS_EMPRESA = [['nomeFantasia', 'Nome fantasia'], ['razaoSocial', 'Razão social'], ['cnpj', 'CNPJ'], ['telefone', 'Telefone'], ['email', 'E-mail'], ['endereco', 'Endereço', 'span-tudo'], ['bairro', 'Bairro'], ['cidade', 'Cidade'], ['estado', 'Estado'], ['cep', 'CEP']];
 
@@ -39,6 +40,14 @@ export function tela() {
   </div>
 
   <div class="caixa">
+    <div class="caixa-titulo"><h2>Notificações da agenda</h2></div>
+    <p class="mudo" style="margin:-4px 0 12px;font-size:.82rem">Vale para cada aparelho: ative em todos que devem receber. O aviso chega no horário escolhido em cada agendamento. Com o app fechado, depende do robô de lembretes no GitHub (veja o LEIA-ME-v7.6).</p>
+    <div class="acoes"><span class="${estadoNotificacao() === 'granted' ? 'pos' : 'mudo'}" style="flex:1;min-width:200px">${esc(textoEstado())}</span>
+      ${estadoNotificacao() === 'default' ? '<button class="btn btn-primario" data-acao="aj-notif">Ativar</button>' : ''}
+      ${estadoNotificacao() === 'granted' ? '<button class="btn" data-acao="aj-notif-teste">Testar</button>' : ''}</div>
+  </div>
+
+  <div class="caixa">
     <div class="caixa-titulo"><h2>Categorias de saída</h2></div>
     <div class="filtros">${S.categorias.map(c => `<span class="etiqueta forte" style="height:30px;gap:8px">${esc(c)}<button class="btn btn-fantasma btn-p btn-icone" style="height:20px;width:20px" data-acao="cat-del" data-c="${esc(c)}" title="Remover">✕</button></span>`).join('')}</div>
     <div class="acoes"><input type="text" id="nova-cat" placeholder="Nova categoria" style="max-width:220px"><button class="btn" data-acao="cat-add">Adicionar</button></div>
@@ -52,10 +61,12 @@ export function tela() {
     </div>
     <p class="mudo" style="font-size:.8rem;margin:10px 0 0">O backup baixa tudo que está no servidor, inclusive dados de módulos antigos (OS, estoque, vendas). Guarde o arquivo em local seguro.</p>
   </div>
-  <p class="mudo" style="text-align:center;font-size:.75rem;margin-top:24px">ZL Motos · versão 7.5.0</p>`;
+  <p class="mudo" style="text-align:center;font-size:.75rem;margin-top:24px">ZL Motos · versão 7.6.0</p>`;
 }
 
 export const acoes = {
+  'aj-notif': async () => { await pedirPermissao(); window.zlDesenhar(); },
+  'aj-notif-teste': () => testar(),
   'salvar-taxas': async () => {
     const f = lerForm(document.getElementById('form-taxas'));
     const tx = [0, 1, 2, 3, 4, 5].map(i => parseFloat(String(f['t' + i]).replace(',', '.')));

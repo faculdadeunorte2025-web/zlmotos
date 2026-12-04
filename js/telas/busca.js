@@ -27,6 +27,9 @@ function buscar(q) {
     d.fixos.forEach(x => { if (num(x.valor) && tem(x.nome)) lancs.push({ m, x: { ...x, desc: x.nome }, e: false }); });
   }
   if (lancs.length) grupos.push(['Lançamentos de ' + S.ano, lancs.slice(0, 10).map(l => linha(esc(l.x.desc || '—'), `${MESES[l.m]} · ${dataBR(l.x.data)}`, `<span class="${l.e ? 'pos' : 'neg'}">${l.e ? '+' : '−'} ${moeda(num(l.x.valor) + num(l.x.valor2))}</span>`, 'caixa', null, l.m))]);
+  const ags = S.agenda.filter(a => a && tem(a.cliente, a.telefone, a.veiculo, a.placa, a.tipo, a.obs))
+    .sort((a, b) => String(b.data).localeCompare(String(a.data))).slice(0, 6);
+  if (ags.length) grupos.push(['Agenda', ags.map(a => linha(esc(a.cliente || 'Sem nome'), `${dataBR(a.data)} às ${esc(a.hora || '—')}${a.tipo ? ' · ' + esc(a.tipo) : ''}`, '', 'agenda', a.data))]);
   const contas = S.contas.filter(c => tem(c.nome, c.obs)).slice(0, 6);
   if (contas.length) grupos.push(['Contas a pagar', contas.map(c => linha(esc(c.nome), (c.status === 'pago' ? 'Paga · ' : 'Vence ') + dataBR(c.vencimento), c.valor ? moeda(c.valor) : '', 'contas'))]);
   if (!grupos.length) return '<div class="vazio" style="border:0">Nada encontrado.</div>';

@@ -4,6 +4,7 @@ import { retornosOleo, ultimasTrocas, DIAS_OLEO_PADRAO } from '../analise.js';
 import { num, somaDias } from '../util.js';
 import { moeda, esc, dataBR, abrirModal, fecharModal, confirmar, aviso, erro, icone, lerForm, linkWhats } from '../util.js';
 import { novoParaCliente } from './orcamentos.js';
+import { novoAgendamento } from './agenda.js';
 import { camposClienteNota, dadosNotaDoForm, buscarCep } from '../nfse.js';
 
 let termo = '';
@@ -73,6 +74,7 @@ function ficha(c) {
     <div class="acoes">
       ${c.tel ? `<a class="btn" href="${linkWhats(c.tel, 'Olá, ' + c.nome.split(' ')[0] + '! Aqui é da ' + (S.empresa.nomeFantasia || 'ZL Motos') + '.')}" target="_blank" rel="noopener">${icone('whats')} WhatsApp</a>` : ''}
       <button class="btn" data-acao="editar-cliente" data-id="${esc(c.id)}">${c.cadastrado ? 'Editar' : 'Cadastrar'}</button>
+      <button class="btn" data-acao="agendar-cliente" data-id="${esc(c.id)}">${icone('agenda')} Agendar</button>
       <button class="btn btn-primario" data-acao="orc-cliente" data-id="${esc(c.id)}">${icone('mais')} Orçamento</button>
     </div>
   </div>
@@ -113,6 +115,7 @@ function modalCliente(c = {}) {
 }
 
 export const acoes = {
+  'agendar-cliente': el => { const c = todos().find(x => x.id === el.dataset.id); if (c) novoAgendamento(c); },
   'oleo-avisado': async el => {
     const av = Object.assign({}, S.config.retornosAvisados || {}); av[el.dataset.k] = el.dataset.d;
     await salvarConfig({ retornosAvisados: av }); aviso('Tirado da lista'); window.zlDesenhar();

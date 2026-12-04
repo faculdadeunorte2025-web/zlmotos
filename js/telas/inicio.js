@@ -2,6 +2,7 @@
 import { S, calcMes, orcAceito, copiarFixas, faltamFixas, salvarConfig } from '../dados.js';
 import { retornosOleo, comparativo, servicosQueMaisRendem } from '../analise.js';
 import { aviso, erro } from '../util.js';
+import { pendentesHoje } from './agenda.js';
 import { MESES, MESES_CURTO, moeda, moedaCurta, num, hojeISO, somaDias, diasDesde, esc } from '../util.js';
 
 export function tela() {
@@ -16,6 +17,8 @@ export function tela() {
   // Avisos
   const avisos = [];
   const lim = somaDias(2), hojeS = hojeISO();
+  const agHoje = pendentesHoje();
+  if (agHoje.length) avisos.push({ tela: 'agenda', txt: `<b>${agHoje.length} agendamento${agHoje.length > 1 ? 's' : ''} hoje</b> — próximo às ${esc(agHoje[0].hora || '—')}, ${esc(agHoje[0].cliente || 'sem nome')}` });
   const contas = S.contas.filter(x => x.status !== 'pago' && x.vencimento && x.vencimento <= lim);
   if (contas.length) {
     const venc = contas.filter(x => x.vencimento < hojeS).length;
@@ -35,6 +38,7 @@ export function tela() {
     <div><h1>Início</h1><div class="sub">${hoje.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div></div>
     <div class="acoes">
       <button class="btn" data-acao="ir" data-tela="caixa">Abrir caixa</button>
+      <button class="btn" data-acao="ag-novo">Agendar</button>
       <button class="btn btn-primario" data-acao="novo-orc">Novo orçamento</button>
     </div>
   </div>
