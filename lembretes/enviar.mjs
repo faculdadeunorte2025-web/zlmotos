@@ -9,19 +9,23 @@
 //   - grava dados/push_status (o app usa para saber que o servidor está rodando).
 //
 // Segredos (GitHub → Settings → Secrets and variables → Actions):
-//   FIREBASE_SERVICE_ACCOUNT  → conteúdo do JSON da conta de serviço do Firebase
 //   VAPID_PUBLICA / VAPID_PRIVADA → chaves do Web Push
+// Acesso ao Firebase: sem chave. O GitHub prova quem é (OIDC) e o Google libera a conta
+// lembretes-robo@zl-motos (Workload Identity Federation, configurado no Cloud Shell).
+// FIREBASE_SERVICE_ACCOUNT (JSON) ainda funciona, se um dia preferir usar chave.
 // A hora é de Brasília (TZ=America/Sao_Paulo no workflow).
 import admin from 'firebase-admin';
 import webpush from 'web-push';
 
 const { FIREBASE_SERVICE_ACCOUNT, VAPID_PUBLICA, VAPID_PRIVADA } = process.env;
-if (!FIREBASE_SERVICE_ACCOUNT || !VAPID_PUBLICA || !VAPID_PRIVADA) {
+if (!VAPID_PUBLICA || !VAPID_PRIVADA) {
   // Sem os segredos ainda: sai sem erro (para o GitHub não mandar e-mail de falha a cada 5 min)
-  console.warn('Robô desligado: cadastre FIREBASE_SERVICE_ACCOUNT, VAPID_PUBLICA e VAPID_PRIVADA nos segredos do repositório.');
+  console.warn('Robô desligado: cadastre VAPID_PUBLICA e VAPID_PRIVADA nos segredos do repositório.');
   process.exit(0);
 }
-admin.initializeApp({ credential: admin.credential.cert(JSON.parse(FIREBASE_SERVICE_ACCOUNT)) });
+admin.initializeApp(FIREBASE_SERVICE_ACCOUNT
+  ? { credential: admin.credential.cert(JSON.parse(FIREBASE_SERVICE_ACCOUNT)) }
+  : { credential: admin.credential.applicationDefault(), projectId: 'zl-motos' });
 webpush.setVapidDetails('mailto:contato@zlmotos.com.br', VAPID_PUBLICA, VAPID_PRIVADA);
 const db = admin.firestore();
 
