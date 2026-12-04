@@ -16,6 +16,8 @@ export const S = {
   orcamentos: [],
   clientes: [],
   contas: [],
+  agenda: [],              // agendamentos_lista.lista
+  agendaCarregada: false,
   categorias: CATEGORIAS_PADRAO.slice(),
   config: {},              // config_geral (metaMensal, ...)
   empresa: {},             // empresa_config.dados
@@ -81,17 +83,25 @@ async function lerDoc(chave) {
 
 export async function carregarTudo() {
   migrou = false;
-  const [cfg, emp, cat, contas] = await Promise.all([lerDoc('config_geral'), lerDoc('empresa_config'), lerDoc('categorias_mes'), lerDoc('contas_pagar')]);
+  const [cfg, emp, cat, contas, agenda] = await Promise.all([lerDoc('config_geral'), lerDoc('empresa_config'), lerDoc('categorias_mes'), lerDoc('contas_pagar'), lerDoc('agendamentos_lista')]);
   S.config = (cfg.dados) || {};
   S.empresa = (emp.dados && emp.dados.dados) || {};
   if (cat.dados && Array.isArray(cat.dados.lista) && cat.dados.lista.length) S.categorias = cat.dados.lista;
   S.contas = (contas.dados && contas.dados.lista) || [];
+  S.agenda = ((agenda.dados && agenda.dados.lista) || []).filter(Boolean);
+  guardarExtrasAgenda(agenda.dados);
+  S.agendaCarregada = agenda.ok;
   await carregarAno(S.ano);
 
   // Tempo real: contas, clientes e orçamentos
   desligar.push(escutar(docUsuario('contas_pagar'), snap => {
     if (snap.metadata && snap.metadata.hasPendingWrites) return;
     if (snap.exists()) { S.contas = snap.data().lista || []; avisar('contas'); }
+  }));
+  desligar.push(escutar(docUsuario('agendamentos_lista'), snap => {
+    if (snap.metadata && snap.metadata.hasPendingWrites) return;
+    S.agendaCarregada = true;
+    if (snap.exists()) { const d = snap.data(); S.agenda = (d.lista || []).filter(Boolean); guardarExtrasAgenda(d); avisar('agenda'); }
   }));
   desligar.push(escutarDireto(colUsuario('clientes'), snap => {
     S.clientes = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => !c.excluido);
@@ -142,7 +152,7 @@ export function pararTudo() {
   if (anoDesligar) { anoDesligar(); anoDesligar = null; }
   clearTimeout(timerSalvar); timerSalvar = null;
   salvamento.limpar();
-  Object.assign(S, { dados: {}, carregado: false, orcamentos: [], clientes: [], contas: [], config: {}, empresa: {} });
+  Object.assign(S, { dados: {}, carregado: false, orcamentos: [], clientes: [], contas: [], agenda: [], agendaCarregada: false, config: {}, empresa: {} });
 }
 
 // ── Lançamentos ─────────────────────────────────────────────────────
@@ -231,6 +241,18 @@ export async function excluirCliente(id) {
 // ── Contas a pagar, configurações, empresa, categorias ──────────────
 export async function salvarContas() {
   await gravar(docUsuario('contas_pagar'), { lista: S.contas, atualizadoEm: new Date().toISOString() });
+}
+// Agendamentos: mesmo documento do módulo antigo (agendamentos_lista).
+// Os campos antigos (horariosBloqueados, listaEspera) continuam lá, intocados.
+// Campos do módulo antigo que precisam continuar no documento ao gravar.
+let extrasAgenda = {};
+function guardarExtrasAgenda(d) {
+  if (!d) return;
+  extrasAgenda = {};
+  Object.keys(d).forEach(k => { if (k !== 'lista' && k !== 'atualizadoEm') extrasAgenda[k] = copia(d[k]); });
+}
+export async function salvarAgenda() {
+  await gravar(docUsuario('agendamentos_lista'), { ...copia(extrasAgenda), lista: S.agenda, atualizadoEm: new Date().toISOString() });
 }
 export async function salvarConfig(parcial) {
   Object.assign(S.config, parcial);

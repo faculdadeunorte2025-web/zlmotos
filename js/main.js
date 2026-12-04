@@ -5,6 +5,8 @@ import { icone, esc, aviso, erro, fecharModal, hojeISO, somaDias } from './util.
 import * as inicio from './telas/inicio.js';
 import * as caixa from './telas/caixa.js';
 import * as orcamentos from './telas/orcamentos.js';
+import * as agenda from './telas/agenda.js';
+import { iniciarNotificacoes } from './notificacoes.js';
 import * as clientes from './telas/clientes.js';
 import * as contas from './telas/contas.js';
 import * as ajustes from './telas/ajustes.js';
@@ -14,6 +16,7 @@ const TELAS = {
   inicio:     { nome: 'Início',     icone: 'inicio',     mod: inicio },
   caixa:      { nome: 'Caixa',      icone: 'caixa',      mod: caixa },
   orcamentos: { nome: 'Orçamentos', icone: 'orcamentos', mod: orcamentos },
+  agenda:     { nome: 'Agenda',     icone: 'agenda',     mod: agenda },
   clientes:   { nome: 'Clientes',   icone: 'clientes',   mod: clientes },
   contas:     { nome: 'Contas a pagar', curto: 'Contas', icone: 'contas', mod: contas },
   ajustes:    { nome: 'Ajustes',    icone: 'ajustes',    mod: ajustes },
@@ -37,12 +40,12 @@ function contasVencendo() {
 }
 
 function desenharMenu() {
-  const n = contasVencendo();
+  const cont = { contas: contasVencendo(), agenda: agenda.pendentesHoje().length };
   const item = (k, t, curto) => `<button class="menu-item ${atual === k ? 'ativo' : ''}" data-acao="ir" data-tela="${k}">
-      ${icone(t.icone)}<span>${curto ? (t.curto || t.nome) : t.nome}</span>${k === 'contas' && n ? `<b class="contador">${n}</b>` : ''}</button>`;
+      ${icone(t.icone)}<span>${curto ? (t.curto || t.nome) : t.nome}</span>${cont[k] ? `<b class="contador ${k === 'agenda' ? 'neutro' : ''}">${cont[k]}</b>` : ''}</button>`;
   document.getElementById('menu-itens').innerHTML = Object.entries(TELAS).map(([k, t]) => item(k, t)).join('');
-  document.getElementById('barra-celular').innerHTML = ['inicio', 'caixa', 'orcamentos', 'clientes', 'contas', 'ajustes']
-    .map(k => `<button class="${atual === k ? 'ativo' : ''}" data-acao="ir" data-tela="${k}">${icone(TELAS[k].icone)}<span>${TELAS[k].curto || TELAS[k].nome}</span></button>`).join('');
+  document.getElementById('barra-celular').innerHTML = ['inicio', 'caixa', 'orcamentos', 'agenda', 'clientes', 'contas', 'ajustes']
+    .map(k => `<button class="${atual === k ? 'ativo' : ''}" data-acao="ir" data-tela="${k}">${icone(TELAS[k].icone)}${cont[k] ? `<b class="bolinha ${k === 'agenda' ? 'neutro' : ''}">${cont[k]}</b>` : ''}<span>${TELAS[k].curto || TELAS[k].nome}</span></button>`).join('');
 }
 
 export function desenhar(forcar = true) {
@@ -102,6 +105,7 @@ quandoSalvar(estado => {
   if (estado === 'salvo') el._t = setTimeout(() => { el.hidden = true; }, 1500);
 });
 quandoMudar(() => desenhar(false));
+setInterval(() => { if (!document.getElementById('app').hidden) desenhar(false); }, 60000);
 
 // ── Login / sessão ──────────────────────────────────────────────────
 const MINUTOS_INATIVO = 30;
@@ -139,6 +143,7 @@ onAuthStateChanged(auth, async user => {
     // RS Socorro: carrega à parte; se falhar, o resto do sistema segue normal
     import('./socorro.js').then(m => { window.zlSocorro = m; m.iniciarSocorro(() => desenhar(false)); }).catch(e => console.warn('RS Socorro indisponível', e));
     desenhar();
+    iniciarNotificacoes();
   } else {
     iniciado = false;
     document.getElementById('app').hidden = true;
