@@ -1,0 +1,45 @@
+# ZL Motos v7.6 — Agenda com notificações
+
+- **Nova tela Agenda** (menu lateral e barra do celular): semana com a quantidade de horários por dia,
+  lista do dia escolhido e os próximos 14 dias. Indicadores de hoje, amanhã, até domingo e esperando confirmação.
+- **Novo agendamento:** cliente (busca nos clientes cadastrados e preenche telefone, moto e placa), serviço,
+  data, hora, observação e quando avisar (sem aviso, na hora, 15 min, 30 min, 1 h, 2 h ou 1 dia antes).
+  Avisa se já tem alguém no mesmo horário.
+- **Situação:** Agendado, Confirmado, Concluído, Faltou, Cancelado. Botão rápido "Confirmar" (antes do horário)
+  e "Concluir" (depois do horário).
+- **WhatsApp:** botão em cada agendamento com a mensagem pronta (pedido de confirmação, lembrete, ou "é hoje").
+- **Fazer orçamento** direto do agendamento.
+- **Notificações:** ative na Agenda ou em Ajustes, em cada aparelho. Avisa no tempo escolhido em cada
+  agendamento e manda um resumo da agenda do dia às 7h. Tocar na notificação abre a Agenda.
+  - **Com o app aberto** (ou minimizado): o próprio app avisa.
+  - **Com o app fechado:** o robô `lembretes/enviar.mjs` roda no GitHub Actions a cada 5 minutos e manda por Web Push.
+    Precisa dos 3 segredos abaixo. O GitHub às vezes atrasa a execução alguns minutos.
+  - No iPhone só funciona com o app adicionado à Tela de Início (iOS 16.4 ou mais novo).
+- **Também:** aviso "agendamentos hoje" na tela Início, botão "Agendar" no Início e na ficha do cliente,
+  contador no menu, agendamentos na busca (Ctrl+K).
+
+## Dados
+Usa o mesmo documento do módulo antigo: `zlmotos/{usuário}/dados/agendamentos_lista` → `{ lista: [...] }`.
+Os agendamentos antigos voltam a aparecer. Os campos antigos `horariosBloqueados` e `listaEspera` são preservados.
+
+## Arquivos
+Novos: `js/telas/agenda.js`, `js/notificacoes.js`, `sw.js` (service worker, só para notificações, sem cache), `manifest.webmanifest`, `icone.png`, `icone-512.png`, `icone-apple.png`, `lembretes/`, `.github/workflows/lembretes.yml`.
+Alterados: `js/main.js`, `js/dados.js`, `js/util.js`, `js/telas/inicio.js`, `js/telas/clientes.js`,
+`js/telas/busca.js`, `js/telas/ajustes.js`, `css/app.css`, `index.html` (7.6.0).
+`sw.js`, `manifest.webmanifest` e os ícones precisam ficar na raiz, ao lado do `index.html`.
+
+## Robô de lembretes (notificação com o app fechado)
+Arquivos: `.github/workflows/lembretes.yml` e a pasta `lembretes/`. Em **Settings → Secrets and variables → Actions → New repository secret**, crie:
+
+| Nome | Valor |
+|---|---|
+| `VAPID_PUBLICA` | a chave pública (a mesma que está em `js/notificacoes.js`) |
+| `VAPID_PRIVADA` | a chave privada (arquivo separado, **não sobe pro GitHub**) |
+| `FIREBASE_SERVICE_ACCOUNT` | o conteúdo inteiro do JSON baixado em Firebase → Configurações do projeto → Contas de serviço → Gerar nova chave privada |
+
+Para testar: aba **Actions → Lembretes da agenda → Run workflow**. Em Ajustes do app aparece "inclusive com o app fechado"
+quando o robô está rodando. O GitHub desliga tarefas agendadas depois de 60 dias sem nenhum commit no repositório;
+se parar, é só entrar em Actions e clicar em "Enable workflow".
+
+Dados novos no Firebase: `zlmotos/{usuário}/push/{aparelho}` (aparelhos inscritos), `dados/push_enviados` e `dados/push_status`.
+Se o aparelho não se inscrever, confira se as regras do Firestore liberam `zlmotos/{uid}/push/...` para o próprio usuário.
