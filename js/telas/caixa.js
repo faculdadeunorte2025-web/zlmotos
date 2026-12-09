@@ -6,6 +6,9 @@ import { relatorioMensalPDF } from '../pdf.js';
 
 let filtro = 'todos';
 let termo = '';
+let cat = '';   // categoria escolhida (só vale para saídas/fixas)
+
+const catDe = t => t.lista === 'fixos' ? 'Fixo' : (t.x.cat || 'Outros');
 
 // Junta as 3 listas do mês numa só, com referência para editar
 function itensDoMes(m) {
@@ -24,13 +27,32 @@ export function tela() {
   const anos = []; for (let a = anoHoje - 4; a <= anoHoje + 1; a++) anos.push(a);
   if (!anos.includes(S.ano)) anos.push(S.ano);
 
+  const todosDoMes = itensDoMes(m).filter(t => !(t.lista === 'fixos' && !num(t.x.valor) && !t.x.data));
+  // categorias usadas no mês, com o total de cada uma (maior primeiro)
+  const totCat = {};
+  todosDoMes.forEach(t => { if (t.tipo !== 'entrada') totCat[catDe(t)] = (totCat[catDe(t)] || 0) + t.valor; });
+  if (cat && !(cat in totCat)) totCat[cat] = 0;
+  const catsMes = Object.keys(totCat).sort((a, b) => totCat[b] - totCat[a] || a.localeCompare(b));
+
   let itens = itensDoMes(m);
+  if (cat) itens = itens.filter(t => t.tipo !== 'entrada' && catDe(t) === cat);
   if (filtro === 'entradas') itens = itens.filter(t => t.tipo === 'entrada');
   if (filtro === 'saidas') itens = itens.filter(t => t.tipo === 'saida');
   if (filtro === 'fixas') itens = itens.filter(t => t.tipo === 'fixa');
   if (termo) { const q = termo.toLowerCase(); itens = itens.filter(t => (t.desc + ' ' + t.info).toLowerCase().includes(q)); }
   // fixas sem valor nem data (modelo) só aparecem no filtro "Fixas"
   if (filtro !== 'fixas') itens = itens.filter(t => !(t.lista === 'fixos' && !num(t.x.valor) && !t.x.data));
+
+  const filtrando = !!(cat || termo || filtro !== 'todos');
+  const fEnt = itens.filter(t => t.tipo === 'entrada').reduce((s, t) => s + t.valor, 0);
+  const fSai = itens.filter(t => t.tipo !== 'entrada').reduce((s, t) => s + t.valor, 0);
+  const resumoFiltro = filtrando && itens.length ? `<div class="resumo-filtro">
+      <span>${itens.length} lançamento${itens.length > 1 ? 's' : ''}${cat ? ' em <b>' + esc(cat) + '</b>' : ''}</span>
+      ${fEnt ? `<span>Entradas <b class="pos mono">${moeda(fEnt)}</b></span>` : ''}
+      ${fSai ? `<span>Saídas <b class="neg mono">${moeda(fSai)}</b></span>` : ''}
+      ${fEnt && fSai ? `<span>Saldo <b class="mono ${fEnt - fSai >= 0 ? 'pos' : 'neg'}">${moeda(fEnt - fSai)}</b></span>` : ''}
+      <button class="btn btn-p btn-fantasma" data-acao="limpar-filtro-caixa">Limpar filtro</button>
+    </div>` : '';
 
   const porDia = {};
   itens.forEach(t => { const k = t.x.data || ''; (porDia[k] = porDia[k] || []).push(t); });
@@ -49,7 +71,7 @@ export function tela() {
         ${t.tipo !== 'entrada' ? `<span class="etiqueta ${t.x.pago ? '' : 'forte'}">${t.x.pago ? 'Pago' : 'A pagar'}</span>` : ''}
         <div class="valor ${t.tipo === 'entrada' ? 'pos' : 'neg'}">${t.tipo === 'entrada' ? '+' : '−'} ${moeda(t.valor)}</div>
       </div>`).join('');
-  }).join('') : `<div class="vazio">Nenhum lançamento ${termo || filtro !== 'todos' ? 'com esse filtro' : 'neste mês'}.</div>`;
+  }).join('') : `<div class="vazio">Nenhum lançamento ${filtrando ? 'com esse filtro' : 'neste mês'}.</div>`;
 
   const chip = (k, n) => `<button class="filtro ${filtro === k ? 'ativo' : ''}" data-acao="filtro-caixa" data-f="${k}">${n}</button>`;
 
@@ -76,10 +98,25 @@ export function tela() {
   <div class="caixa">
     <div class="filtros">
       ${chip('todos', 'Todos')}${chip('entradas', 'Entradas')}${chip('saidas', 'Saídas')}${chip('fixas', 'Fixas')}
+      <select class="filtro-cat ${cat ? 'ativo' : ''}" data-mudar="cat-caixa" title="Filtrar saídas por categoria">
+        <option value="">Todas as categorias</option>
+        ${catsMes.map(k => `<option value="${esc(k)}" ${k === cat ? 'selected' : ''}>${esc(k)} · ${moeda(totCat[k])}</option>`).join('')}
+      </select>
       <input type="search" class="busca" placeholder="Buscar no mês…" value="${esc(termo)}" data-digitar="busca-caixa" data-sem-redesenho>
     </div>
+    ${resumoFiltro}
     <div class="lista">${lista}</div>
   </div>
+
+  ${catsMes.length ? `<div class="caixa">
+    <div class="caixa-titulo"><h2>Saídas por categoria</h2><span class="mudo" style="font-size:.8rem">toque para filtrar</span></div>
+    <div class="cat-barras">${catsMes.filter(k => totCat[k] > 0).map(k => {
+      const tot = catsMes.reduce((s, x) => s + totCat[x], 0) || 1, pct = totCat[k] / tot * 100;
+      return `<button class="cat-barra ${k === cat ? 'ativo' : ''}" data-acao="cat-caixa" data-cat="${esc(k)}">
+        <span class="cat-nome">${esc(k)}</span><span class="cat-trilho"><span style="width:${pct.toFixed(1)}%"></span></span>
+        <span class="cat-valor mono">${moeda(totCat[k])}</span><span class="cat-pct mudo">${pct.toFixed(0)}%</span></button>`;
+    }).join('')}</div>
+  </div>` : ''}
 
   <div class="caixa">
     <div class="caixa-titulo"><h2>Observações do mês</h2>
@@ -188,7 +225,9 @@ async function excluirLanc() {
 
 // ── Ações ───────────────────────────────────────────────────────────
 export const acoes = {
-  'filtro-caixa': el => { filtro = el.dataset.f; window.zlDesenhar(); },
+  'filtro-caixa': el => { filtro = el.dataset.f; if (filtro === 'entradas') cat = ''; window.zlDesenhar(); },
+  'cat-caixa': el => { cat = cat === el.dataset.cat ? '' : el.dataset.cat; if (cat && filtro === 'entradas') filtro = 'todos'; window.zlDesenhar(); },
+  'limpar-filtro-caixa': () => { filtro = 'todos'; cat = ''; termo = ''; window.zlDesenhar(); },
   'mes-ant': async () => { if (S.mes === 0) { await trocarAno(S.ano - 1); S.mes = 11; } else S.mes--; window.zlDesenhar(); },
   'mes-prox': async () => { if (S.mes === 11) { await trocarAno(S.ano + 1); S.mes = 0; } else S.mes++; window.zlDesenhar(); },
   'novo-lanc': el => modalLanc({ tipo: el.dataset.tipo }),
@@ -216,6 +255,7 @@ export const acoes = {
   'pdf-mes': () => relatorioMensalPDF(S.mes),
 };
 export const mudancas = {
+  'cat-caixa': el => { cat = el.value; if (cat && filtro === 'entradas') filtro = 'todos'; window.zlDesenhar(); },
   'ano': async el => { await trocarAno(+el.value); window.zlDesenhar(); },
   'obs': el => { S.dados[S.mes].obs = el.value; if (salvarLancamentos()) aviso('Observação salva'); },
   'dividir': el => { document.getElementById('segunda-forma').hidden = !el.checked; },
