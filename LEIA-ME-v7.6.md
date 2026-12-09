@@ -29,17 +29,18 @@ Alterados: `js/main.js`, `js/dados.js`, `js/util.js`, `js/telas/inicio.js`, `js/
 `sw.js`, `manifest.webmanifest` e os ícones precisam ficar na raiz, ao lado do `index.html`.
 
 ## Robô de lembretes (notificação com o app fechado)
-Arquivos: `.github/workflows/lembretes.yml` e a pasta `lembretes/`. Em **Settings → Secrets and variables → Actions → New repository secret**, crie:
+Arquivos: `.github/workflows/lembretes.yml` e a pasta `lembretes/`. Roda no GitHub Actions a cada 5 minutos.
 
-| Nome | Valor |
-|---|---|
-| `VAPID_PUBLICA` | a chave pública (a mesma que está em `js/notificacoes.js`) |
-| `VAPID_PRIVADA` | a chave privada (arquivo separado, **não sobe pro GitHub**) |
-| `FIREBASE_SERVICE_ACCOUNT` | o conteúdo inteiro do JSON baixado em Firebase → Configurações do projeto → Contas de serviço → Gerar nova chave privada |
+- **Segredos do GitHub:** `VAPID_PUBLICA` e `VAPID_PRIVADA` (já cadastrados).
+- **Acesso ao Firebase sem chave:** o GitHub prova ao Google que é este repositório e o Google libera a conta
+  `lembretes-robo@zl-motos.iam.gserviceaccount.com` (papel "Cloud Datastore User"), pelo pool `github` /
+  provedor `zlmotos` (Workload Identity Federation, criado no Cloud Shell em 04/12/2026). Não existe arquivo de chave.
+- Para testar: aba **Actions → Lembretes da agenda → Run workflow**.
+- O GitHub desliga tarefas agendadas depois de 60 dias sem commit; se parar, clique em "Enable workflow" em Actions.
 
-Para testar: aba **Actions → Lembretes da agenda → Run workflow**. Em Ajustes do app aparece "inclusive com o app fechado"
-quando o robô está rodando. O GitHub desliga tarefas agendadas depois de 60 dias sem nenhum commit no repositório;
-se parar, é só entrar em Actions e clicar em "Enable workflow".
+Dados no Firebase: `zlmotos/{usuário}/push/{aparelho}` (aparelhos inscritos), `dados/push_enviados` e `dados/push_status`.
 
-Dados novos no Firebase: `zlmotos/{usuário}/push/{aparelho}` (aparelhos inscritos), `dados/push_enviados` e `dados/push_status`.
-Se o aparelho não se inscrever, confira se as regras do Firestore liberam `zlmotos/{uid}/push/...` para o próprio usuário.
+# v7.6.1 — Filtro por categoria no Caixa
+- Seletor de categoria ao lado de Todos / Entradas / Saídas / Fixas (com o total de cada categoria no mês).
+- Resumo do que está filtrado: quantidade, entradas, saídas, saldo e botão "Limpar filtro".
+- Novo quadro "Saídas por categoria" com barras e porcentagem; tocar numa categoria filtra a lista.
