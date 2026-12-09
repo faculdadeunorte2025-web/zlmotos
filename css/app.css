@@ -313,3 +313,25 @@ input[type=date]::-webkit-calendar-picker-indicator, input[type=time]::-webkit-c
   .cat-barra { grid-template-columns: minmax(70px, 110px) 1fr auto; }
   .cat-pct { display: none; }
 }
+
+/* ── Entradas e saídas por cor, valores maiores (v7.6.2) ── */
+.lanc { border-left: 3px solid transparent; padding-left: 10px; margin: 3px 0; border-radius: 0 var(--raio-p) var(--raio-p) 0; border-bottom: 0; }
+.lanc-ent { border-left-color: var(--positivo); background: rgba(79,179,127,.07); }
+.lanc-sai { border-left-color: var(--negativo); background: rgba(224,108,108,.07); }
+.lanc-ent.clicavel:hover { background: rgba(79,179,127,.13); }
+.lanc-sai.clicavel:hover { background: rgba(224,108,108,.13); }
+.lanc .lanc-tipo { font-weight: 600; }
+.lanc-ent .lanc-tipo { color: var(--positivo); }
+.lanc-sai .lanc-tipo { color: var(--negativo); }
+.lanc .titulo { font-size: 1rem; }
+.lanc .valor { font-size: 1.12rem; }
+.dia .mono { font-size: .95rem; }
+.indicador .valor { font-size: 1.65rem; }
+.filtro-entradas.ativo { background: var(--positivo); border-color: var(--positivo); color: #0d1f15; }
+.filtro-saidas.ativo, .filtro-fixas.ativo { background: var(--negativo); border-color: var(--negativo); color: #2a0e0e; }
+.filtro-entradas:not(.ativo) { color: var(--positivo); }
+.filtro-saidas:not(.ativo), .filtro-fixas:not(.ativo) { color: var(--negativo); }
+@media (max-width: 860px) {
+  .indicador .valor { font-size: 1.3rem; }
+  .lanc .valor { font-size: 1.05rem; }
+}
