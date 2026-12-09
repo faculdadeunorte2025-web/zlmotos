@@ -63,17 +63,17 @@ export function tela() {
     const saldo = doDia.reduce((s, t) => s + (t.tipo === 'entrada' ? t.valor : -t.valor), 0);
     return `<div class="dia"><span>${dia ? diaSemana(dia) : 'Sem data'}</span><span class="mono ${saldo >= 0 ? 'pos' : 'neg'}">${saldo >= 0 ? '+' : '−'} ${moeda(Math.abs(saldo))}</span></div>`
       + doDia.map(t => `
-      <div class="linha clicavel" data-acao="editar-lanc" data-ref="${m}|${t.lista}|${t.i}">
+      <div class="linha clicavel lanc ${t.tipo === 'entrada' ? 'lanc-ent' : 'lanc-sai'}" data-acao="editar-lanc" data-ref="${m}|${t.lista}|${t.i}">
         <div class="principal">
           <div class="titulo">${esc(t.desc || 'Sem descrição')}</div>
-          <div class="meta">${t.tipo === 'entrada' ? 'Entrada' : t.tipo === 'fixa' ? 'Fixa' : 'Saída'}${t.info ? ' · ' + esc(t.info) : ''}${t.x.hora ? ' · ' + esc(t.x.hora) : ''}</div>
+          <div class="meta"><span class="lanc-tipo">${t.tipo === 'entrada' ? 'Entrada' : t.tipo === 'fixa' ? 'Fixa' : 'Saída'}</span>${t.info ? ' · ' + esc(t.info) : ''}${t.x.hora ? ' · ' + esc(t.x.hora) : ''}</div>
         </div>
         ${t.tipo !== 'entrada' ? `<span class="etiqueta ${t.x.pago ? '' : 'forte'}">${t.x.pago ? 'Pago' : 'A pagar'}</span>` : ''}
         <div class="valor ${t.tipo === 'entrada' ? 'pos' : 'neg'}">${t.tipo === 'entrada' ? '+' : '−'} ${moeda(t.valor)}</div>
       </div>`).join('');
   }).join('') : `<div class="vazio">Nenhum lançamento ${filtrando ? 'com esse filtro' : 'neste mês'}.</div>`;
 
-  const chip = (k, n) => `<button class="filtro ${filtro === k ? 'ativo' : ''}" data-acao="filtro-caixa" data-f="${k}">${n}</button>`;
+  const chip = (k, n) => `<button class="filtro filtro-${k} ${filtro === k ? 'ativo' : ''}" data-acao="filtro-caixa" data-f="${k}">${n}</button>`;
 
   return `
   <div class="cabecalho">
