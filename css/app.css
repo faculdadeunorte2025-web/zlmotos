@@ -335,3 +335,21 @@ input[type=date]::-webkit-calendar-picker-indicator, input[type=time]::-webkit-c
   .indicador .valor { font-size: 1.3rem; }
   .lanc .valor { font-size: 1.05rem; }
 }
+
+/* ── Conferir com o banco (v7.7.1) ── */
+.dica-2f { font-size: .8rem; color: var(--texto-2); padding: 8px 10px; border: 1px dashed var(--borda-forte); border-radius: var(--raio-p); }
+.tabela-conf { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.tabela-conf th { text-align: left; font-weight: 500; color: var(--texto-3); font-size: .76rem; padding: 6px 8px; border-bottom: 1px solid var(--borda); }
+.tabela-conf td { padding: 8px; border-bottom: 1px solid var(--borda); }
+.tabela-conf th:not(:first-child), .tabela-conf td:not(:first-child) { text-align: right; }
+.tabela-conf .alerta-linha td:first-child { color: var(--negativo); font-weight: 600; }
+.conf-banco { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 14px; }
+.conf-banco > div { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border: 1px solid var(--borda); border-radius: var(--raio-p); font-size: .8rem; }
+.conf-banco b { font-size: 1.2rem; }
+.conf-nota { font-size: .78rem; margin: 10px 0 0; }
+.conf-titulo { font-size: .9rem; margin: 18px 0 6px; }
+.conf-grupo { margin-bottom: 12px; font-size: .84rem; }
+.conf-grupo > b { display: inline-block; margin-bottom: 4px; }
+.conf-item { display: flex; justify-content: space-between; gap: 10px; width: 100%; padding: 7px 10px; margin-top: 4px; border: 1px solid var(--borda); border-radius: var(--raio-p); background: transparent; color: var(--texto); font-family: inherit; font-size: .84rem; text-align: left; cursor: pointer; }
+.conf-item:hover { background: var(--elevado); }
+@media (max-width: 860px) { .tabela-conf { font-size: .8rem; } .tabela-conf td, .tabela-conf th { padding: 6px 4px; } }
