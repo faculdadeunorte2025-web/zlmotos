@@ -64,7 +64,7 @@ export function tela() {
     const saldo = doDia.reduce((s, t) => s + (t.tipo === 'entrada' ? t.valor : -t.valor), 0);
     return `<div class="dia"><span>${dia ? diaSemana(dia) : 'Sem data'}</span><span class="mono ${saldo >= 0 ? 'pos' : 'neg'}">${saldo >= 0 ? '+' : '−'} ${moeda(Math.abs(saldo))}</span></div>`
       + doDia.map(t => `
-      <div class="linha clicavel lanc ${t.tipo === 'entrada' ? 'lanc-ent' : 'lanc-sai'}" data-acao="editar-lanc" data-ref="${m}|${t.lista}|${t.i}">
+      <div class="linha clicavel lanc ${t.tipo === 'entrada' ? 'lanc-ent' : 'lanc-sai'}" data-acao="editar-lanc" data-ref="${refDe(m, t)}">
         <div class="principal">
           <div class="titulo">${esc(t.desc || 'Sem descrição')}</div>
           <div class="meta"><span class="lanc-tipo">${t.tipo === 'entrada' ? 'Entrada' : t.tipo === 'fixa' ? 'Fixa' : 'Saída'}</span>${t.info ? ' · ' + esc(t.info) : ''}${t.x.hora ? ' · ' + esc(t.x.hora) : ''}</div>
@@ -158,7 +158,7 @@ function quadroConferencia(m) {
 
   // pontos para conferir
   const avisos = [];
-  const ref = t => `${m}|${t.lista}|${t.i}`;
+  const ref = t => refDe(m, t);
   const item = (t, txt) => `<button class="conf-item" data-acao="editar-lanc" data-ref="${ref(t)}"><span>${txt}</span><span class="mono ${t.tipo === 'entrada' ? 'pos' : 'neg'}">${moeda(t.valor)}</span></button>`;
   const vistos = {};
   todos.forEach(t => { const k = [t.tipo, (t.desc || '').trim().toLowerCase(), t.valor.toFixed(2), t.x.data].join('|'); (vistos[k] = vistos[k] || []).push(t); });
@@ -223,10 +223,29 @@ function modalLanc({ tipo, ref, x = {} }) {
   });
 }
 
-function pegarRef(ref) {
-  const [m, lista, i] = ref.split('|');
-  return { m: +m, lista, i: +i, x: S.dados[+m][lista][+i] };
+// Referência de um lançamento: mês|lista|posição|identidade.
+// A identidade (o _id, ou o conteúdo para lançamentos antigos sem _id) garante que,
+// se outro aparelho apagar ou incluir algo e a posição mudar, o app ache o item certo.
+function idDe(x) {
+  if (x && x._id) return 'i:' + x._id;
+  const s = JSON.stringify(x || {}); let h = 5381;
+  for (let k = 0; k < s.length; k++) h = ((h << 5) + h + s.charCodeAt(k)) | 0;
+  return 'h:' + (h >>> 0).toString(36);
 }
+function refDe(m, t) { return `${m}|${t.lista}|${t.i}|${idDe(t.x)}`; }
+function pegarRef(ref) {
+  const [m, lista, i, id] = String(ref).split('|');
+  const L = (S.dados[+m] || {})[lista] || [];
+  if (!id || idDe(L[+i]) === id) return L[+i] ? { m: +m, lista, i: +i, x: L[+i] } : null;
+  // a posição mudou: procura pela identidade em todos os meses e listas
+  for (let mm = 0; mm < 12; mm++) for (const ls of ['entradas', 'variaveis', 'fixos']) {
+    const arr = (S.dados[mm] || {})[ls] || [];
+    const j = arr.findIndex(x => idDe(x) === id);
+    if (j >= 0) return { m: mm, lista: ls, i: j, x: arr[j] };
+  }
+  return null;
+}
+const sumiu = () => { fecharModal(); erro('Esse lançamento foi alterado ou apagado em outro aparelho. Confira a lista e tente de novo.'); window.zlDesenhar(); };
 
 function salvarLanc() {
   const f = lerForm(document.querySelector('.modal'));
@@ -240,7 +259,7 @@ function salvarLanc() {
 
   // monta o item preservando campos que já existiam
   let item, origem = null;
-  if (editando) { origem = pegarRef(f.ref); item = origem.x; } else item = { _id: gerarId(f.tipo === 'entrada' ? 'e' : f.tipo === 'fixa' ? 'f' : 'v') };
+  if (editando) { origem = pegarRef(f.ref); if (!origem) return sumiu(); item = origem.x; } else item = { _id: gerarId(f.tipo === 'entrada' ? 'e' : f.tipo === 'fixa' ? 'f' : 'v') };
   const listaDestino = f.tipo === 'entrada' ? 'entradas' : (f.tipo === 'fixa' && (!editando || origem.lista === 'fixos')) ? 'fixos' : 'variaveis';
   if (listaDestino === 'fixos') { item.nome = f.desc.trim(); delete item.desc; } else item.desc = f.desc.trim();
   item.valor = f.valor; item.data = f.data; item.hora = f.hora;
@@ -253,7 +272,8 @@ function salvarLanc() {
 
   if (editando) {
     if (origem.m !== mesDestino || origem.lista !== listaDestino) {
-      S.dados[origem.m][origem.lista].splice(origem.i, 1);
+      const pos = S.dados[origem.m][origem.lista].indexOf(item);
+      if (pos >= 0) S.dados[origem.m][origem.lista].splice(pos, 1);
       S.dados[mesDestino][listaDestino].push(item);
     }
   } else {
@@ -270,8 +290,11 @@ function salvarLanc() {
 async function excluirLanc() {
   const ref = document.querySelector('.modal [name=ref]').value;
   const o = pegarRef(ref);
+  if (!o) return sumiu();
   if (!(await confirmar(`Excluir "${esc(o.x.desc || o.x.nome || 'lançamento')}" de ${moeda(num(o.x.valor) + num(o.x.valor2))}?`, { botao: 'Excluir', perigo: true }))) return;
-  S.dados[o.m][o.lista].splice(o.i, 1);
+  const atual = pegarRef(ref); // pode ter mudado enquanto a confirmação estava aberta
+  if (!atual) return sumiu();
+  S.dados[atual.m][atual.lista].splice(atual.i, 1);
   registrarLog('LANCAMENTO_REMOVIDO', { mes: o.m, desc: o.x.desc || o.x.nome, valor: o.x.valor, data: o.x.data });
   salvarLancamentos();
   aviso('Lançamento excluído');
@@ -291,7 +314,7 @@ export const acoes = {
     const f = lerForm(document.querySelector('.modal'));
     modalLanc({ tipo: el.dataset.tipo, x: { desc: f.desc, valor: f.valor, data: f.data, hora: f.hora } });
   },
-  'editar-lanc': el => { const o = pegarRef(el.dataset.ref); modalLanc({ tipo: o.lista === 'entradas' ? 'entrada' : (o.lista === 'fixos' || o.x.cat === 'Fixo') ? 'fixa' : 'saida', ref: el.dataset.ref, x: o.x }); },
+  'editar-lanc': el => { const o = pegarRef(el.dataset.ref); if (!o) return sumiu(); modalLanc({ tipo: o.lista === 'entradas' ? 'entrada' : (o.lista === 'fixos' || o.x.cat === 'Fixo') ? 'fixa' : 'saida', ref: el.dataset.ref, x: o.x }); },
   'salvar-lanc': salvarLanc,
   'excluir-lanc': excluirLanc,
   'copiar-fixas': () => {
