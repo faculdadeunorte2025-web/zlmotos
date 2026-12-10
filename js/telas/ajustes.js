@@ -47,6 +47,8 @@ export function tela() {
       ${estadoNotificacao() === 'granted' ? '<button class="btn" data-acao="aj-notif-teste">Testar</button>' : ''}</div>
   </div>
 
+  ${caixaAppCliente()}
+
   <div class="caixa">
     <div class="caixa-titulo"><h2>Categorias de saída</h2></div>
     <div class="filtros">${S.categorias.map(c => `<span class="etiqueta forte" style="height:30px;gap:8px">${esc(c)}<button class="btn btn-fantasma btn-p btn-icone" style="height:20px;width:20px" data-acao="cat-del" data-c="${esc(c)}" title="Remover">✕</button></span>`).join('')}</div>
@@ -61,10 +63,36 @@ export function tela() {
     </div>
     <p class="mudo" style="font-size:.8rem;margin:10px 0 0">O backup baixa tudo que está no servidor, inclusive dados de módulos antigos (OS, estoque, vendas). Guarde o arquivo em local seguro.</p>
   </div>
-  <p class="mudo" style="text-align:center;font-size:.75rem;margin-top:24px">ZL Motos · versão 7.6.2</p>`;
+  <p class="mudo" style="text-align:center;font-size:.75rem;margin-top:24px">ZL Motos · versão 7.7.0</p>`;
+}
+
+
+// App do cliente (Firebase zl-motos-6a152): login do Balcão, uma vez por aparelho
+function caixaAppCliente() {
+  const m = window.zlAppCliente, A = m ? m.APP : { estado: 'erro', erro: 'Não carregou (sem internet?).' };
+  const corpo = A.estado === 'ok'
+    ? `<div class="acoes"><span class="pos" style="flex:1;min-width:200px">Ligado como <b>${esc(A.email)}</b>. O botão "Mandar pro app do cliente" aparece nos orçamentos.</span>
+        <a class="btn" target="_blank" rel="noopener" href="${m.BALCAO_URL}">Abrir o Balcão</a><button class="btn btn-fantasma" data-acao="app-sair">Desligar</button></div>`
+    : A.estado === 'carregando' ? '<p class="mudo" style="margin:0">Conectando…</p>'
+    : `${A.estado !== 'desligado' ? `<p class="neg" style="margin:0 0 10px;font-size:.85rem">${esc(A.erro || '')}</p>` : ''}
+       ${A.estado === 'sem-acesso' ? '<div class="acoes"><button class="btn btn-fantasma" data-acao="app-sair">Sair desse login</button></div>' : m ? `<div class="grade g3" id="form-app">
+        <label class="campo"><span>E-mail do Balcão</span><input type="email" name="email" autocomplete="off"></label>
+        <label class="campo"><span>Senha</span><input type="password" name="senha" autocomplete="off"></label>
+        <div class="campo" style="justify-content:flex-end"><button class="btn btn-primario" data-acao="app-entrar">Ligar</button></div></div>` : ''}`;
+  return `<div class="caixa">
+    <div class="caixa-titulo"><h2>App do cliente</h2></div>
+    <p class="mudo" style="margin:-4px 0 12px;font-size:.82rem">Com o app ligado, cada orçamento ganha o botão "Mandar pro app do cliente". A aprovação que o cliente fizer no app volta sozinha pra cá. Use o mesmo login do Balcão do app. Vale pra cada aparelho.</p>
+    ${corpo}</div>`;
 }
 
 export const acoes = {
+  'app-entrar': async () => {
+    const f = lerForm(document.getElementById('form-app'));
+    if (!f.email || !f.senha) return erro('Preencha e-mail e senha do Balcão.');
+    try { await window.zlAppCliente.entrarAppCliente(f.email.trim(), f.senha); aviso('App do cliente ligado'); }
+    catch (e) { erro(e.code === 'auth/too-many-requests' ? 'Muitas tentativas. Tente mais tarde.' : 'E-mail ou senha do Balcão incorretos.'); }
+  },
+  'app-sair': async () => { await window.zlAppCliente.sairAppCliente(); window.zlDesenhar(); },
   'aj-notif': async () => { await pedirPermissao(); window.zlDesenhar(); },
   'aj-notif-teste': () => testar(),
   'salvar-taxas': async () => {

@@ -6,6 +6,10 @@ import { orcamentoPDF, podeCompartilharArquivo } from '../pdf.js';
 import { cartaoOrc, linhaCartao, linhaPix, resumoOrc, pctBR, noCartao } from '../cartao.js';
 import { caixaNotaHTML, acoesNota } from '../nfse.js';
 import { FORMAS } from '../util.js';
+// App do cliente: o módulo é carregado à parte pelo main.js (window.zlAppCliente); se não carregar, o resto funciona igual
+const ac = () => window.zlAppCliente || null;
+const appOk = () => !!(ac() && ac().APP.estado === 'ok');
+const atendimentoDo = id => (ac() ? ac().atendimentoDo(id) : null);
 
 const STATUS = {
   pendente: { nome: 'Pendente' },
@@ -110,7 +114,8 @@ function formulario() {
     </div>
     <div class="acoes">
       ${!o._novo ? `<button class="btn" data-acao="pdf-orc">${icone('pdf')} PDF</button>
-      <button class="btn" data-acao="whats-orc">${icone('whats')} WhatsApp</button>` : ''}
+      <button class="btn" data-acao="whats-orc">${icone('whats')} WhatsApp</button>
+      ${botaoApp(o)}` : ''}
       <button class="btn btn-primario" data-acao="salvar-orc">Salvar</button>
     </div>
   </div>
@@ -156,6 +161,8 @@ function formulario() {
     <textarea data-digitar="orc-campo" data-campo="obs" placeholder="Observações para o cliente…">${esc(o.obs || '')}</textarea>
     <label class="check" style="margin-top:10px"><input type="checkbox" data-mudar="orc-rodagem" ${o.autorizaRodagem ? 'checked' : ''}> Cliente autorizou teste de rodagem</label>
   </div>
+
+  ${!o._novo ? caixaApp(o) : ''}
 
   ${!o._novo && s === 'aceito' ? `<div class="caixa">
     <div class="caixa-titulo"><h2>Pagamento</h2><span class="etiqueta ${o.pago ? 'pos' : 'forte'}">${o.pago ? 'Pago' : 'A receber'}</span></div>
@@ -226,6 +233,84 @@ function textoWhats(o) {
   return s;
 }
 
+
+// ── App do cliente ──────────────────────────────────────────────────
+const NOMES_APP = { recebida: 'Recebida', diagnostico: 'Em diagnóstico', aguardando: 'Aguardando aprovação', execucao: 'Em execução', pronta: 'Pronta pra retirar', entregue: 'Entregue' };
+function botaoApp(o) {
+  const a = atendimentoDo(o.id);
+  if (!appOk()) return '';
+  return `<button class="btn" data-acao="app-orc">${a ? 'Reenviar pro app' : 'Mandar pro app do cliente'}</button>`;
+}
+function caixaApp(o) {
+  const a = atendimentoDo(o.id);
+  if (!appOk()) {
+    return o.appAtendimentoId ? `<div class="caixa"><div class="caixa-titulo"><h2>App do cliente</h2></div><p class="mudo" style="margin:0">Enviado pro app. Entre no app do cliente em Ajustes pra ver a resposta do cliente aqui.</p></div>` : '';
+  }
+  if (!a) return '';
+  let resp = '<span class="mudo">O cliente ainda não respondeu.</span>';
+  if (a.aprovacao) {
+    const d = ac().decisaoDoCliente(a);
+    resp = d.aprovados.length
+      ? `<span class="pos"><b>Cliente aprovou pelo app</b>${d.recusados.length ? ' · recusou: ' + esc(d.recusados.map(x => x.nome).join(', ')) : ' tudo'}</span>`
+      : '<span class="neg"><b>Cliente recusou o orçamento no app</b></span>';
+  }
+  return `<div class="caixa"><div class="caixa-titulo"><h2>App do cliente</h2><span class="etiqueta forte">${esc(a.aprovacao && a.status === 'aguardando' ? 'Cliente respondeu' : (NOMES_APP[a.status] || a.status || ''))}</span></div>
+    <div class="acoes">${resp}<a class="btn btn-p" style="margin-left:auto" target="_blank" rel="noopener" href="${linkWhats(o.telefone, 'Olá, ' + (o.cliente || '') + '! Acompanhe sua moto e o orçamento pelo app da ZL Motos, tocando neste link (é só seu, não compartilhe): ' + ac().linkAcesso(a.codigoAcesso))}">${icone('whats')} Mandar link de novo</a></div></div>`;
+}
+async function mandarApp() {
+  const o = atual;
+  if (!String(o.telefone || '').trim()) return erro('Coloque o celular do cliente (com DDD) antes de mandar pro app.');
+  if (sujo && !(await salvar('Orçamento salvo'))) return;
+  const linhas = (o.itens || []).map((it, i) => ({ i, desc: it.desc, ...valoresItem(it) }));
+  if (!appOk()) return erro('Entre no app do cliente em Ajustes primeiro.');
+  const itens = ac().itensParaApp(linhas);
+  if (!itens.length) return erro('Coloque valor de peça ou mão de obra em pelo menos um item.');
+  const jaTinha = !!atendimentoDo(o.id);
+  if (jaTinha && !(await confirmar('Reenviar este orçamento pro app? O cliente vai precisar aprovar de novo.', { botao: 'Reenviar' }))) return;
+  // Abre a aba do WhatsApp já no clique (o navegador só deixa abrir janela assim)
+  let aba = null;
+  try { aba = window.open('', 'zl-whatsapp'); if (aba) aba.document.write('<p style="font-family:sans-serif;padding:24px">Mandando pro app e preparando a mensagem do WhatsApp…</p>'); } catch (e) {}
+  try {
+    const r = await ac().mandarParaApp({ orcId: o.id, cliente: o.cliente, telefone: o.telefone, veiculo: o.veiculo, placa: o.placa, km: o.km, itens });
+    o.appAtendimentoId = r.id; o.appEnviadoEm = new Date().toISOString(); delete o.appAprovadoEm;
+    if (statusDe(o) === 'pendente') o.status = 'enviado';
+    await salvarOrcamento(o);
+    registrarLog('ORCAMENTO_ENVIADO_APP', { id: o.id, cliente: o.cliente });
+    const texto = 'Olá, ' + (o.cliente || '') + '! O orçamento da sua ' + (o.veiculo || 'moto') + ' está no app da ZL Motos. Veja os itens, as fotos e aprove por lá, tocando neste link (é só seu, não compartilhe): ' + ac().linkAcesso(r.codigo);
+    if (aba && !aba.closed) aba.location.href = linkWhats(o.telefone, texto);
+    aviso(jaTinha ? 'Orçamento reenviado pro app' : 'Orçamento mandado pro app do cliente');
+    window.zlDesenhar();
+  } catch (e) {
+    if (aba && !aba.closed) aba.close();
+    erro(e.message || 'Não deu pra mandar pro app.');
+  }
+}
+// Cliente respondeu no app → atualiza o orçamento daqui (uma vez por resposta)
+export async function aplicarAprovacaoDoApp(a) {
+  const o = S.orcamentos.find(x => x.id === a.origemOrcamentoId);
+  if (!o) return;
+  const chave = a.aprovacao && a.aprovacao.em && a.aprovacao.em.toMillis ? a.aprovacao.em.toMillis() : 0;
+  if (!chave || o.appAprovadoEm === chave) return;
+  const n = copia(o), d = ac().decisaoDoCliente(a);
+  n.appAprovadoEm = chave;
+  if (!d.aprovados.length) {
+    n.status = 'recusado';
+  } else {
+    // tira do orçamento o que o cliente recusou (peça e/ou mão de obra de cada item)
+    d.recusados.forEach(r => {
+      const it = n.itens && n.itens[r.ref]; if (!it) return;
+      if (r.tipo === 'Peça') it.peca = ''; else it.mao = '';
+    });
+    n.itens = (n.itens || []).filter(it => valoresItem(it).peca || valoresItem(it).mao);
+    if (d.recusados.length) n.obs = ((n.obs ? n.obs + '\n' : '') + 'Recusado pelo cliente no app: ' + d.recusados.map(x => x.nome).join(', ')).trim();
+    n.status = 'aceito';
+  }
+  await salvarOrcamento(n);
+  registrarLog('ORCAMENTO_RESPOSTA_APP', { id: n.id, status: n.status });
+  if (atual && atual.id === n.id && !sujo) atual = prepara(copia(n));
+  aviso(n.status === 'aceito' ? 'Cliente aprovou pelo app: ' + (n.cliente || '') : 'Cliente recusou pelo app: ' + (n.cliente || ''), n.status === 'aceito' ? 'ok' : 'erro', 6000);
+}
+
 // ── Ações ───────────────────────────────────────────────────────────
 export const acoes = {
   ...acoesNota({ atual: () => atual, salvar: msg => salvar(msg), sujo: () => sujo }),
@@ -236,6 +321,7 @@ export const acoes = {
     atual = null; sujo = false; window.zlIr('orcamentos');
   },
   'salvar-orc': () => salvar(),
+  'app-orc': () => mandarApp(),
   'item-add': () => { atual.itens.push({ desc: '', peca: '', mao: '' }); sujo = true; window.zlDesenhar(); const ins = document.querySelectorAll('#tabela-itens tbody tr:last-child input'); ins[0] && ins[0].focus(); },
   'item-del': el => { atual.itens.splice(+el.dataset.i, 1); sujo = true; window.zlDesenhar(); },
   'escolher-cliente': el => {
