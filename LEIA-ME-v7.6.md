@@ -44,3 +44,15 @@ Dados no Firebase: `zlmotos/{usuário}/push/{aparelho}` (aparelhos inscritos), `
 - Seletor de categoria ao lado de Todos / Entradas / Saídas / Fixas (com o total de cada categoria no mês).
 - Resumo do que está filtrado: quantidade, entradas, saídas, saldo e botão "Limpar filtro".
 - Novo quadro "Saídas por categoria" com barras e porcentagem; tocar numa categoria filtra a lista.
+
+# v7.7.3 — Correção de lançamentos sumindo (achado pelo robô de teste)
+Problemas encontrados com dois aparelhos usando o Caixa ao mesmo tempo:
+1. **Lançamento sumia** quando outro aparelho gravava enquanto este esperava para salvar: a "base" era
+   atualizada por avisos do servidor que a tela ignorava. Agora a base só muda quando a tela adota o que chegou,
+   e o que chega durante uma gravação é juntado depois dela.
+2. **Gravações simultâneas** se apagavam: agora ler, juntar e gravar é uma transação do Firebase.
+3. **Edição feita em outro aparelho era desfeita** quando este salvava qualquer coisa: a junção dava preferência
+   à versão local mesmo sem ter mexido no item. Agora vale a versão editada.
+4. **Editar/excluir pela posição na lista** pegava o item errado (ou travava) se outro aparelho apagasse algo:
+   agora o lançamento é achado pela identidade (`_id`).
+Robô: pasta `testes/` (antes 1 de 7 cenários, depois 7 de 7).
