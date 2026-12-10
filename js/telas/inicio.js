@@ -3,6 +3,7 @@ import { S, calcMes, orcAceito, copiarFixas, faltamFixas, salvarConfig } from '.
 import { retornosOleo, comparativo, servicosQueMaisRendem } from '../analise.js';
 import { aviso, erro } from '../util.js';
 import { pendentesHoje } from './agenda.js';
+import { daComissaoSemApp } from './orcamentos.js';
 import { MESES, MESES_CURTO, moeda, moedaCurta, num, hojeISO, somaDias, diasDesde, esc } from '../util.js';
 
 export function tela() {
@@ -27,6 +28,8 @@ export function tela() {
   const parados = pend.filter(o => diasDesde(o.criadoEm || o.data) >= 3);
   if (parados.length) avisos.push({ tela: 'orcamentos', txt: `<b>${parados.length} orçamento${parados.length > 1 ? 's' : ''}</b> sem resposta há mais de 3 dias` });
   const aReceber = S.orcamentos.filter(o => orcAceito(o) && !o.pago);
+  const daComissao = S.orcamentos.filter(daComissaoSemApp);
+  if (daComissao.length) avisos.unshift({ tela: 'orcamentos', p: 'da-comissao', txt: `<b>${daComissao.length} orçamento${daComissao.length > 1 ? 's' : ''} chegaram da comissão</b> e falta mandar pro app do cliente` });
   const retornos = anoAtual ? retornosOleo() : [];
   if (retornos.length) avisos.push({ tela: 'clientes', p: 'retornos', txt: `<b>${retornos.length} cliente${retornos.length > 1 ? 's' : ''}</b> na hora de trocar o óleo` });
   const rs = window.zlSocorro;

@@ -20,6 +20,8 @@ const STATUS = {
 const statusDe = o => orcAceito(o) ? 'aceito' : orcRecusado(o) ? 'recusado' : (o.status === 'enviado' ? 'enviado' : 'pendente');
 const aberto = o => { const s = statusDe(o); return (s === 'pendente' || s === 'enviado') && !o.arquivado; };
 // Em aberto e já passou da validade (sem validade: mais de 7 dias)
+// Veio do sistema de comissão e ainda não foi pro app do cliente
+export const daComissaoSemApp = o => aberto(o) && !!(o.origemComissaoId || o.origemComissao) && !o.appAtendimentoId;
 export const vencido = o => aberto(o) && ((o.validade && o.validade < hojeISO()) || (!o.validade && diasDesde(o.criadoEm || o.data) > 7));
 
 let filtro = 'abertos';
@@ -29,6 +31,7 @@ let sujo = false;
 
 export function tela(param) {
   if (param === 'novo') { if (!atual || !atual._novo) novo(); return formulario(); }
+  if (param === 'da-comissao') { filtro = 'comissao'; atual = null; return lista(); }
   if (param && param !== 'lista') {
     if (!atual || atual.id !== param) { const o = S.orcamentos.find(x => x.id === param); if (o) { atual = prepara(copia(o)); sujo = false; } }
     if (atual) return formulario();
@@ -39,11 +42,12 @@ export function tela(param) {
 
 // ── Lista ───────────────────────────────────────────────────────────
 function lista() {
-  const cont = { abertos: 0, aceitos: 0, receber: 0, recusados: 0, arquivados: 0, todos: S.orcamentos.length };
+  const cont = { abertos: 0, aceitos: 0, receber: 0, recusados: 0, arquivados: 0, todos: S.orcamentos.length, comissao: S.orcamentos.filter(daComissaoSemApp).length };
   S.orcamentos.forEach(o => { const s = statusDe(o); if (o.arquivado) cont.arquivados++; if (aberto(o)) cont.abertos++; if (s === 'aceito') cont.aceitos++; if (s === 'aceito' && !o.pago) cont.receber++; if (s === 'recusado') cont.recusados++; });
   let itens = S.orcamentos.filter(o => {
     const s = statusDe(o);
     if (filtro === 'abertos') return aberto(o);
+    if (filtro === 'comissao') return daComissaoSemApp(o);
     if (filtro === 'arquivados') return !!o.arquivado;
     if (filtro === 'aceitos') return s === 'aceito';
     if (filtro === 'receber') return s === 'aceito' && !o.pago;
@@ -62,7 +66,7 @@ function lista() {
   </div>
   <div class="caixa">
     <div class="filtros">
-      ${chip('abertos', 'Em aberto')}${chip('aceitos', 'Aceitos')}${chip('receber', 'A receber')}${chip('recusados', 'Recusados')}${cont.arquivados ? chip('arquivados', 'Arquivados') : ''}${chip('todos', 'Todos')}
+      ${cont.comissao || filtro === 'comissao' ? chip('comissao', 'Falta mandar pro app') : ''}${chip('abertos', 'Em aberto')}${chip('aceitos', 'Aceitos')}${chip('receber', 'A receber')}${chip('recusados', 'Recusados')}${cont.arquivados ? chip('arquivados', 'Arquivados') : ''}${chip('todos', 'Todos')}
       <input type="search" class="busca" placeholder="Cliente, moto ou placa…" value="${esc(termo)}" data-digitar="busca-orc" data-sem-redesenho>
     </div>
     ${filtro === 'abertos' && nVenc ? `<div class="faixa" style="display:flex;align-items:center;gap:10px;margin:0 0 10px"><span style="flex:1"><b>${nVenc}</b> orçamento(s) em aberto já passaram da validade.</span><button class="btn btn-p" data-acao="arquivar-vencidos">Arquivar vencidos</button></div>` : ''}
@@ -76,6 +80,7 @@ function lista() {
             <div class="meta">${esc([o.veiculo, o.placa].filter(Boolean).join(' · ') || '—')} · ${dataBR(o.data || o.criadoEm)}${aberto(o) && dias >= 3 ? ` · há ${dias} dias` : ''}</div>
           </div>
           ${s === 'aceito' ? `<span class="etiqueta ${o.pago ? 'pos' : 'forte'}">${o.pago ? 'Pago' : pago > 0 ? 'Pago ' + moeda(pago) : 'A receber'}</span>` : ''}
+          ${daComissaoSemApp(o) ? '<span class="etiqueta forte">Falta mandar pro app</span>' : ''}
           ${o.arquivado ? '<span class="etiqueta">Arquivado</span>' : `<span class="etiqueta ${STATUS[s].cls || ''}">${STATUS[s].nome}</span>`}
           <div class="valor">${moeda(t)}</div>
         </div>`;
@@ -236,6 +241,14 @@ function textoWhats(o) {
 
 // ── App do cliente ──────────────────────────────────────────────────
 const NOMES_APP = { recebida: 'Recebida', diagnostico: 'Em diagnóstico', aguardando: 'Aguardando aprovação', execucao: 'Em execução', pronta: 'Pronta pra retirar', entregue: 'Entregue' };
+const normPlaca = p => String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+// Cliente cadastrado com a mesma placa (pra puxar celular e nome)
+export function clientePelaPlaca(placa) {
+  const p = normPlaca(placa); if (!p) return null;
+  return S.clientes.find(c => normPlaca(c.placa) === p) || null;
+}
+// "Impressão digital" dos itens: muda se alguém mexer no orçamento depois de mandar pro app
+const assinatura = o => JSON.stringify((o.itens || []).map(it => { const v = valoresItem(it); return [String(it.desc || '').trim(), v.peca, v.mao]; }).filter(x => x[0] || x[1] || x[2]));
 function botaoApp(o) {
   const a = atendimentoDo(o.id);
   if (!appOk()) return '';
@@ -246,20 +259,32 @@ function caixaApp(o) {
   if (!appOk()) {
     return o.appAtendimentoId ? `<div class="caixa"><div class="caixa-titulo"><h2>App do cliente</h2></div><p class="mudo" style="margin:0">Enviado pro app. Entre no app do cliente em Ajustes pra ver a resposta do cliente aqui.</p></div>` : '';
   }
-  if (!a) return '';
+  const semCel = !String(o.telefone || '').trim();
+  const cad = semCel ? clientePelaPlaca(o.placa) : null;
+  const faixaCel = semCel ? `<div class="faixa ${cad && cad.tel ? '' : 'neg'}" style="margin:0 0 14px">${cad && cad.tel ? `Sem celular aqui. No cadastro da placa ${esc(o.placa)} tem <b>${esc(cad.tel)}</b> (${esc(cad.nome || '')}): ele é usado ao mandar pro app.` : 'Sem celular do cliente: coloque o celular com DDD antes de mandar pro app.'}</div>` : '';
+  if (!a) return faixaCel;
   let resp = '<span class="mudo">O cliente ainda não respondeu.</span>';
+  const mudou = !a.aprovacao && o.appAssinatura && assinatura(o) !== o.appAssinatura;
   if (a.aprovacao) {
     const d = ac().decisaoDoCliente(a);
     resp = d.aprovados.length
       ? `<span class="pos"><b>Cliente aprovou pelo app</b>${d.recusados.length ? ' · recusou: ' + esc(d.recusados.map(x => x.nome).join(', ')) : ' tudo'}</span>`
       : '<span class="neg"><b>Cliente recusou o orçamento no app</b></span>';
   }
-  return `<div class="caixa"><div class="caixa-titulo"><h2>App do cliente</h2><span class="etiqueta forte">${esc(a.aprovacao && a.status === 'aguardando' ? 'Cliente respondeu' : (NOMES_APP[a.status] || a.status || ''))}</span></div>
+  return faixaCel + `<div class="caixa"><div class="caixa-titulo"><h2>App do cliente</h2><span class="etiqueta forte">${esc(a.aprovacao && a.status === 'aguardando' ? 'Cliente respondeu' : (NOMES_APP[a.status] || a.status || ''))}</span></div>
+    ${mudou ? '<div class="faixa neg" style="margin:0 0 10px">Você mudou o orçamento depois de mandar pro app. Toque em <b>Reenviar pro app</b> pro cliente ver a versão nova.</div>' : ''}
+    ${a.status === 'entregue' ? '<div class="mudo" style="margin:0 0 10px;font-size:.85rem">Entregue no app, com garantia de 90 dias.</div>' : ''}
     <div class="acoes">${resp}<a class="btn btn-p" style="margin-left:auto" target="_blank" rel="noopener" href="${linkWhats(o.telefone, 'Olá, ' + (o.cliente || '') + '! Acompanhe sua moto e o orçamento pelo app da ZL Motos, tocando neste link (é só seu, não compartilhe): ' + ac().linkAcesso(a.codigoAcesso))}">${icone('whats')} Mandar link de novo</a></div></div>`;
 }
 async function mandarApp() {
   const o = atual;
-  if (!String(o.telefone || '').trim()) return erro('Coloque o celular do cliente (com DDD) antes de mandar pro app.');
+  if (!String(o.telefone || '').trim()) {
+    const cad = clientePelaPlaca(o.placa);
+    if (!cad || !cad.tel) return erro('Coloque o celular do cliente (com DDD) antes de mandar pro app.');
+    o.telefone = cad.tel; if (!String(o.cliente || '').trim()) o.cliente = cad.nome || ''; if (!o.clienteId && cad.id) o.clienteId = cad.id;
+    sujo = true; aviso('Celular puxado do cadastro pela placa');
+  }
+  if (!String(o.cliente || '').trim()) return erro('Coloque o nome do cliente antes de mandar pro app.');
   if (sujo && !(await salvar('Orçamento salvo'))) return;
   const linhas = (o.itens || []).map((it, i) => ({ i, desc: it.desc, ...valoresItem(it) }));
   if (!appOk()) return erro('Entre no app do cliente em Ajustes primeiro.');
@@ -272,7 +297,7 @@ async function mandarApp() {
   try { aba = window.open('', 'zl-whatsapp'); if (aba) aba.document.write('<p style="font-family:sans-serif;padding:24px">Mandando pro app e preparando a mensagem do WhatsApp…</p>'); } catch (e) {}
   try {
     const r = await ac().mandarParaApp({ orcId: o.id, cliente: o.cliente, telefone: o.telefone, veiculo: o.veiculo, placa: o.placa, km: o.km, itens });
-    o.appAtendimentoId = r.id; o.appEnviadoEm = new Date().toISOString(); delete o.appAprovadoEm;
+    o.appAtendimentoId = r.id; o.appEnviadoEm = new Date().toISOString(); o.appAssinatura = assinatura(o); delete o.appAprovadoEm;
     if (statusDe(o) === 'pendente') o.status = 'enviado';
     await salvarOrcamento(o);
     registrarLog('ORCAMENTO_ENVIADO_APP', { id: o.id, cliente: o.cliente });
@@ -293,6 +318,7 @@ export async function aplicarAprovacaoDoApp(a) {
   if (!chave || o.appAprovadoEm === chave) return;
   const n = copia(o), d = ac().decisaoDoCliente(a);
   n.appAprovadoEm = chave;
+  n.appAtendimentoId = n.appAtendimentoId || a.id;
   if (!d.aprovados.length) {
     n.status = 'recusado';
   } else {
@@ -305,6 +331,7 @@ export async function aplicarAprovacaoDoApp(a) {
     if (d.recusados.length) n.obs = ((n.obs ? n.obs + '\n' : '') + 'Recusado pelo cliente no app: ' + d.recusados.map(x => x.nome).join(', ')).trim();
     n.status = 'aceito';
   }
+  n.appAssinatura = assinatura(n);
   await salvarOrcamento(n);
   registrarLog('ORCAMENTO_RESPOSTA_APP', { id: n.id, status: n.status });
   if (atual && atual.id === n.id && !sujo) atual = prepara(copia(n));
@@ -365,7 +392,14 @@ export const acoes = {
     if (f.forma) atual.formaPgto = f.forma;
     // Não lança nada no Caixa: as entradas são lançadas à mão.
     fecharModal();
-    await salvar(atual.pago ? 'Orçamento quitado' : 'Pagamento parcial registrado');
+    const quitou = atual.pago, valorFinal = atual.valorPago, idOrc = atual.id;
+    if (!(await salvar(quitou ? 'Orçamento quitado' : 'Pagamento parcial registrado'))) return;
+    // Quitou → moto entregue no app do cliente, com garantia de 90 dias
+    const a = quitou && appOk() ? atendimentoDo(idOrc) : null;
+    if (a && a.status !== 'entregue') {
+      try { await ac().marcarEntregue(a.id, valorFinal); aviso('App do cliente: moto marcada como entregue (garantia de 90 dias)'); }
+      catch (e) { erro('Pago aqui, mas não consegui marcar como entregue no app: ' + (e.message || e)); }
+    }
   },
   'despagar-orc': async () => { if (!(await confirmar('Marcar este orçamento como não pago?'))) return; atual.pago = false; atual.valorPago = 0; await salvar('Pagamento desfeito'); },
   'duplicar-orc': () => { const c = copia(atual); Object.assign(c, { id: gerarId('orc'), data: hojeISO(), validade: somaDias(7), status: 'pendente', pago: false, valorPago: 0, criadoEm: '', _novo: true }); delete c.nfse; delete c.entradaComissao; atual = prepara(c); sujo = true; window.zlIr('orcamentos', atual.id); aviso('Cópia criada — confira e salve'); },
