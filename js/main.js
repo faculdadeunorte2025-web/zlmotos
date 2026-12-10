@@ -141,6 +141,8 @@ onAuthStateChanged(auth, async user => {
     atual = TELAS[h] ? h : 'inicio';
     await carregarTudo();
     // RS Socorro: carrega à parte; se falhar, o resto do sistema segue normal
+    // App do cliente: carrega à parte; se falhar, o resto do sistema segue normal
+    import('./appcliente.js').then(m => { window.zlAppCliente = m; m.iniciarAppCliente(() => desenhar(false), a => orcamentos.aplicarAprovacaoDoApp(a).catch(e => console.warn('aprovação do app', e))); }).catch(e => console.warn('App do cliente indisponível', e));
     import('./socorro.js').then(m => { window.zlSocorro = m; m.iniciarSocorro(() => desenhar(false)); }).catch(e => console.warn('RS Socorro indisponível', e));
     desenhar();
     iniciarNotificacoes();
