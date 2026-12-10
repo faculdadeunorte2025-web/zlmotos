@@ -7,6 +7,7 @@ import { relatorioMensalPDF } from '../pdf.js';
 let filtro = 'todos';
 let termo = '';
 let cat = '';   // categoria escolhida (só vale para saídas/fixas)
+let conferir = false; // quadro "Conferir com o banco" aberto
 
 const catDe = t => t.lista === 'fixos' ? 'Fixo' : (t.x.cat || 'Outros');
 
@@ -108,6 +109,8 @@ export function tela() {
     <div class="lista">${lista}</div>
   </div>
 
+  ${quadroConferencia(m)}
+
   ${catsMes.length ? `<div class="caixa">
     <div class="caixa-titulo"><h2>Saídas por categoria</h2><span class="mudo" style="font-size:.8rem">toque para filtrar</span></div>
     <div class="cat-barras">${catsMes.filter(k => totCat[k] > 0).map(k => {
@@ -130,6 +133,57 @@ export function tela() {
   </div>`;
 }
 
+// ── Conferir com o banco ────────────────────────────────────────────
+// Separa o que entrou e saiu por forma de pagamento e aponta lançamentos para conferir.
+function quadroConferencia(m) {
+  const head = `<div class="caixa-titulo"><h2>Conferir com o banco</h2>
+    <button class="btn btn-p" data-acao="conferir-banco">${conferir ? 'Fechar' : 'Abrir conferência'}</button></div>`;
+  if (!conferir) return `<div class="caixa">${head}<p class="mudo" style="margin:0;font-size:.84rem">Mostra o que entrou e saiu por forma de pagamento (Dinheiro, PIX, Crédito, Débito) e aponta lançamentos que podem estar errados.</p></div>`;
+
+  const todos = itensDoMes(m).filter(t => !(t.lista === 'fixos' && !num(t.x.valor) && !t.x.data));
+  const FS = FORMAS.concat(['Sem forma']);
+  const ent = {}, sai = {}; FS.forEach(f => { ent[f] = 0; sai[f] = 0; });
+  let aPagar = 0, nAPagar = 0;
+  const add = (alvo, forma, v) => { const f = FORMAS.includes(forma) ? forma : 'Sem forma'; alvo[f] += v; };
+  todos.forEach(t => {
+    const v1 = num(t.x.valor), v2 = num(t.x.valor2);
+    if (t.tipo === 'entrada') { add(ent, t.x.formaPgto, v1); if (v2) add(ent, t.x.formaPgto2, v2); return; }
+    if (!t.x.pago) { aPagar += t.valor; nAPagar++; return; }
+    add(sai, t.x.formaPgto, v1); if (v2) add(sai, t.x.formaPgto2, v2);
+  });
+  const r2 = v => Math.round(v * 100) / 100;
+  const banco = ['PIX', 'Crédito', 'Débito'];
+  const bE = r2(banco.reduce((s, f) => s + ent[f], 0)), bS = r2(banco.reduce((s, f) => s + sai[f], 0));
+  const linhaF = f => (ent[f] || sai[f]) ? `<tr${f === 'Sem forma' ? ' class="alerta-linha"' : ''}><td>${f}</td><td class="mono pos">${ent[f] ? moeda(ent[f]) : '—'}</td><td class="mono neg">${sai[f] ? moeda(sai[f]) : '—'}</td><td class="mono ${ent[f] - sai[f] >= 0 ? 'pos' : 'neg'}">${moeda(ent[f] - sai[f])}</td></tr>` : '';
+
+  // pontos para conferir
+  const avisos = [];
+  const ref = t => `${m}|${t.lista}|${t.i}`;
+  const item = (t, txt) => `<button class="conf-item" data-acao="editar-lanc" data-ref="${ref(t)}"><span>${txt}</span><span class="mono ${t.tipo === 'entrada' ? 'pos' : 'neg'}">${moeda(t.valor)}</span></button>`;
+  const vistos = {};
+  todos.forEach(t => { const k = [t.tipo, (t.desc || '').trim().toLowerCase(), t.valor.toFixed(2), t.x.data].join('|'); (vistos[k] = vistos[k] || []).push(t); });
+  const dup = Object.values(vistos).filter(g => g.length > 1);
+  if (dup.length) avisos.push(`<div class="conf-grupo"><b>Possíveis lançamentos repetidos</b> <span class="mudo">(mesma descrição, valor e dia)</span>${dup.map(g => g.map(t => item(t, `${dataBR(t.x.data)} · ${esc(t.desc || 'Sem descrição')} <span class="mudo">(${g.length}x)</span>`)).join('')).join('')}</div>`);
+  const duas = todos.filter(t => num(t.x.valor2));
+  if (duas.length) avisos.push(`<div class="conf-grupo"><b>Pagos em 2 formas</b> <span class="mudo">— confira se o 1º valor é só a parte da 1ª forma, e não o total</span>${duas.map(t => item(t, `${dataBR(t.x.data)} · ${esc(t.desc || '')} <span class="mudo">(${moeda(t.x.valor)} ${esc(t.x.formaPgto || '?')} + ${moeda(t.x.valor2)} ${esc(t.x.formaPgto2 || '?')})</span>`)).join('')}</div>`);
+  const semForma = todos.filter(t => t.lista !== 'fixos' && (t.tipo === 'entrada' || t.x.pago) && !FORMAS.includes(t.x.formaPgto));
+  if (semForma.length) avisos.push(`<div class="conf-grupo"><b>Sem forma de pagamento</b> <span class="mudo">— não dá pra saber se passou pelo banco</span>${semForma.map(t => item(t, `${dataBR(t.x.data)} · ${esc(t.desc || '')}`)).join('')}</div>`);
+  const foraMes = todos.filter(t => t.x.data && +t.x.data.slice(5, 7) - 1 !== m);
+  if (foraMes.length) avisos.push(`<div class="conf-grupo"><b>Data de outro mês</b>${foraMes.map(t => item(t, `${dataBR(t.x.data)} · ${esc(t.desc || '')}`)).join('')}</div>`);
+
+  return `<div class="caixa conferencia">${head}
+    <table class="tabela-conf"><thead><tr><th>Forma</th><th>Entrou</th><th>Saiu (pago)</th><th>Saldo</th></tr></thead>
+      <tbody>${FS.map(linhaF).join('') || '<tr><td colspan="4" class="mudo">Nenhum lançamento neste mês.</td></tr>'}</tbody></table>
+    <div class="conf-banco">
+      <div><span class="mudo">Pelo banco (PIX + Crédito + Débito)</span><b class="mono ${bE - bS >= 0 ? 'pos' : 'neg'}">${moeda(bE - bS)}</b><span class="mudo">entrou ${moeda(bE)} · saiu ${moeda(bS)}</span></div>
+      <div><span class="mudo">Dinheiro em espécie (não passa no banco)</span><b class="mono">${moeda(ent['Dinheiro'] - sai['Dinheiro'])}</b></div>
+      ${nAPagar ? `<div><span class="mudo">Saídas ainda "A pagar" (não saíram do banco)</span><b class="mono neg">${moeda(aPagar)}</b><span class="mudo">${nAPagar} lançamento${nAPagar > 1 ? 's' : ''}</span></div>` : ''}
+    </div>
+    <p class="mudo conf-nota">Crédito e débito caem no banco <b>sem a taxa da maquininha</b> e, no crédito, só depois do prazo da operadora. Por isso o banco mostra menos que o valor lançado aqui.</p>
+    ${avisos.length ? `<h3 class="conf-titulo">Para conferir (${avisos.length})</h3>${avisos.join('')}` : '<p class="pos" style="margin:8px 0 0;font-size:.85rem">Nenhum lançamento suspeito neste mês.</p>'}
+  </div>`;
+}
+
 // ── Modal de lançamento ─────────────────────────────────────────────
 function modalLanc({ tipo, ref, x = {} }) {
   const editando = !!ref;
@@ -146,7 +200,7 @@ function modalLanc({ tipo, ref, x = {} }) {
     </div>` : ''}
     <label class="campo"><span>Descrição</span><input type="text" name="desc" value="${esc(ehFixa && x.nome !== undefined ? x.nome : x.desc || '')}" placeholder="${ehEntrada ? 'Ex: Troca de óleo — CG 160' : 'Ex: Compra de peças'}"></label>
     <div class="grade g3">
-      <label class="campo"><span>Valor (R$)</span><input type="number" name="valor" step="0.01" min="0" value="${esc(x.valor ?? '')}"></label>
+      <label class="campo"><span id="rot-valor">${dividido ? 'Valor da 1ª forma (R$)' : 'Valor (R$)'}</span><input type="number" name="valor" step="0.01" min="0" value="${esc(x.valor ?? '')}" data-digitar="total-2f"></label>
       <label class="campo"><span>Data</span><input type="date" name="data" value="${esc(x.data || dataPadrao)}"></label>
       <label class="campo"><span>Hora</span><input type="time" name="hora" value="${esc(x.hora || (editando ? '' : horaAgora()))}"></label>
     </div>
@@ -156,8 +210,9 @@ function modalLanc({ tipo, ref, x = {} }) {
     </div>
     <label class="check"><input type="checkbox" name="dividir" data-mudar="dividir" ${dividido ? 'checked' : ''}> Pago em 2 formas</label>
     <div class="grade g2" id="segunda-forma" ${dividido ? '' : 'hidden'}>
-      <label class="campo"><span>Valor da 2ª forma (R$)</span><input type="number" name="valor2" step="0.01" min="0" value="${esc(x.valor2 ?? '')}"></label>
+      <label class="campo"><span>Valor da 2ª forma (R$)</span><input type="number" name="valor2" step="0.01" min="0" value="${esc(x.valor2 ?? '')}" data-digitar="total-2f"></label>
       <label class="campo"><span>2ª forma</span>${forma('formaPgto2', x.formaPgto2)}</label>
+      <div class="span-tudo dica-2f">Coloque em cada campo só a parte paga naquela forma. <b>Total do lançamento: <span id="total-2f">${moeda(num(x.valor) + num(x.valor2))}</span></b></div>
     </div>` : ''}
     ${!ehEntrada ? `<label class="check"><input type="checkbox" name="pago" ${x.pago ? 'checked' : ''}> Já está pago</label>` : ''}
     <input type="hidden" name="tipo" value="${tipo}"><input type="hidden" name="ref" value="${esc(ref || '')}">`;
@@ -227,6 +282,7 @@ async function excluirLanc() {
 export const acoes = {
   'filtro-caixa': el => { filtro = el.dataset.f; if (filtro === 'entradas') cat = ''; window.zlDesenhar(); },
   'cat-caixa': el => { cat = cat === el.dataset.cat ? '' : el.dataset.cat; if (cat && filtro === 'entradas') filtro = 'todos'; window.zlDesenhar(); },
+  'conferir-banco': () => { conferir = !conferir; window.zlDesenhar(); },
   'limpar-filtro-caixa': () => { filtro = 'todos'; cat = ''; termo = ''; window.zlDesenhar(); },
   'mes-ant': async () => { if (S.mes === 0) { await trocarAno(S.ano - 1); S.mes = 11; } else S.mes--; window.zlDesenhar(); },
   'mes-prox': async () => { if (S.mes === 11) { await trocarAno(S.ano + 1); S.mes = 0; } else S.mes++; window.zlDesenhar(); },
@@ -258,9 +314,17 @@ export const mudancas = {
   'cat-caixa': el => { cat = el.value; if (cat && filtro === 'entradas') filtro = 'todos'; window.zlDesenhar(); },
   'ano': async el => { await trocarAno(+el.value); window.zlDesenhar(); },
   'obs': el => { S.dados[S.mes].obs = el.value; if (salvarLancamentos()) aviso('Observação salva'); },
-  'dividir': el => { document.getElementById('segunda-forma').hidden = !el.checked; },
+  'dividir': el => {
+    document.getElementById('segunda-forma').hidden = !el.checked;
+    const r = document.getElementById('rot-valor'); if (r) r.textContent = el.checked ? 'Valor da 1ª forma (R$)' : 'Valor (R$)';
+  },
 };
 export const digitacao = {
+  'total-2f': () => {
+    const m = document.querySelector('.modal'), t = document.getElementById('total-2f');
+    if (!m || !t) return;
+    t.textContent = moeda(num(m.querySelector('[name="valor"]').value) + num(m.querySelector('[name="valor2"]').value));
+  },
   'busca-caixa': el => {
     termo = el.value;
     clearTimeout(el._t);
