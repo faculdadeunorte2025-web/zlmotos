@@ -74,6 +74,8 @@ export function garantirMeses(d = S.dados) {
 const desligar = [];
 let anoDesligar = null;
 let timerSalvar = null;
+let salvandoAno = 0;   // gravações do ano em andamento
+let remotoPendente = null; // o que chegou do servidor enquanto salvava
 let migrou = false;
 
 async function lerDoc(chave) {
@@ -96,12 +98,12 @@ export async function carregarTudo() {
   // Tempo real: contas, clientes e orçamentos
   desligar.push(escutar(docUsuario('contas_pagar'), snap => {
     if (snap.metadata && snap.metadata.hasPendingWrites) return;
-    if (snap.exists()) { S.contas = snap.data().lista || []; avisar('contas'); }
+    if (snap.exists()) { const d = snap.data(); S.contas = d.lista || []; salvamento.adotar(docUsuario('contas_pagar'), d); avisar('contas'); }
   }));
   desligar.push(escutar(docUsuario('agendamentos_lista'), snap => {
     if (snap.metadata && snap.metadata.hasPendingWrites) return;
     S.agendaCarregada = true;
-    if (snap.exists()) { const d = snap.data(); S.agenda = (d.lista || []).filter(Boolean); guardarExtrasAgenda(d); avisar('agenda'); }
+    if (snap.exists()) { const d = snap.data(); S.agenda = (d.lista || []).filter(Boolean); guardarExtrasAgenda(d); salvamento.adotar(docUsuario('agendamentos_lista'), d); avisar('agenda'); }
   }));
   desligar.push(escutarDireto(colUsuario('clientes'), snap => {
     S.clientes = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => !c.excluido);
@@ -117,6 +119,7 @@ export async function carregarTudo() {
 
 async function carregarAno(ano) {
   S.carregado = false;
+  remotoPendente = null;
   S.ano = ano;
   if (anoDesligar) { anoDesligar(); anoDesligar = null; }
   const r = await lerDoc('zlmotos_' + ano);
@@ -132,14 +135,26 @@ async function carregarAno(ano) {
   // Tempo real dos lançamentos (um aparelho vê o que o outro lança)
   anoDesligar = escutar(docUsuario('zlmotos_' + ano), snap => {
     if (snap.metadata && snap.metadata.hasPendingWrites) return;
-    if (!snap.exists() || S.ano !== ano || timerSalvar) return;
-    const remoto = snap.data().dados || {};
-    if (JSON.stringify(remoto) === JSON.stringify(S.dados)) return;
-    S.dados = garantirMeses(copia(remoto));
-    S.carregado = true;
-    avisar('dados');
+    // Com lançamento esperando para salvar (ou sendo salvo), não troca a lista:
+    // a gravação junta o que chegou do outro aparelho.
+    if (!snap.exists() || S.ano !== ano) return;
+    const doc = snap.data();
+    if (timerSalvar || salvandoAno) { remotoPendente = doc; return; }
+    aplicarRemoto(doc);
   });
   avisar('dados');
+}
+
+// Junta na tela o que outro aparelho gravou (sem trocar a lista inteira: quem
+// está editando um lançamento continua com o mesmo item na mão).
+function aplicarRemoto(doc) {
+  if (!doc) return;
+  const payload = { dados: S.dados, atualizadoEm: '' };
+  if (salvamento.incorporar(docUsuario('zlmotos_' + S.ano), payload, doc)) {
+    S.dados = garantirMeses(payload.dados);
+    S.carregado = true;
+    avisar('dados');
+  }
 }
 
 export async function trocarAno(ano) {
@@ -169,10 +184,20 @@ export function salvarLancamentos() {
 export async function salvarAgora() {
   if (!timerSalvar) return;
   clearTimeout(timerSalvar); timerSalvar = null;
+  salvandoAno++;
   try {
     await gravar(docUsuario('zlmotos_' + S.ano), { dados: S.dados, atualizadoEm: new Date().toISOString() });
     aoSalvar(salvamento.pendentes() ? 'pendente' : 'salvo');
   } catch (e) { console.error(e); aoSalvar('erro'); }
+  finally {
+    salvandoAno--;
+    // Chegou algo de outro aparelho depois da nossa gravação? Junta agora.
+    if (!timerSalvar && !salvandoAno && remotoPendente) {
+      const d = remotoPendente; remotoPendente = null;
+      const b = salvamento.base(docUsuario('zlmotos_' + S.ano));
+      if (String(d.atualizadoEm || '') > String((b && b.atualizadoEm) || '')) aplicarRemoto(d);
+    }
+  }
 }
 window._aposJuntarDados = () => { garantirMeses(); avisar('dados'); };
 

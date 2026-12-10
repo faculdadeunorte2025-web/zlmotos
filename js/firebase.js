@@ -1,6 +1,6 @@
 // Conexão com o Firebase (mesmo projeto e mesmos dados de sempre).
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-import { getFirestore, doc, setDoc, getDoc, collection, getDocs, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+import { getFirestore, doc, setDoc, getDoc, collection, getDocs, deleteDoc, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, updatePassword } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
 import { instalarSalvamentoSeguro } from './salvamento-seguro.js';
 
@@ -17,7 +17,7 @@ export const db = getFirestore(app);
 export const auth = getAuth(app);
 
 // Gravação segura para documentos que guardam listas inteiras
-const seguro = instalarSalvamentoSeguro({ setDoc, getDoc, onSnapshot });
+const seguro = instalarSalvamentoSeguro({ setDoc, getDoc, onSnapshot, runTransaction, db });
 export const gravar = seguro.setDoc;          // junta alterações de outros aparelhos
 export const ler = seguro.getDoc;
 export const escutar = seguro.onSnapshot;

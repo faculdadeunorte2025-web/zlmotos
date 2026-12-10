@@ -64,7 +64,15 @@ export function instalarSalvamentoSeguro(originais) {
     const out = [];
     let mudou = false;
     L.forEach((item, k) => {
-      if (R.has(k) || !B.has(k)) { out.push(item); return; }
+      if (R.has(k)) {
+        // Os dois lados têm o item. Se aqui ele não foi mexido (igual à base) e lá
+        // foi editado, vale a edição de lá. Antes (até v7.7.2) valia sempre a versão
+        // deste aparelho, e uma edição feita em outro aparelho era desfeita.
+        const rem = R.get(k);
+        if (B.has(k) && estavel(item) === estavel(B.get(k)) && estavel(rem) !== estavel(item)) { out.push(copia(rem)); mudou = true; return; }
+        out.push(item); return;
+      }
+      if (!B.has(k)) { out.push(item); return; }
       // existia antes, foi apagado em outro aparelho
       if (estavel(item) === estavel(B.get(k))) { mudou = true; return; } // aqui não mexemos: apaga
       out.push(item); // mexemos aqui depois de apagado lá: mantém
@@ -139,23 +147,35 @@ export function instalarSalvamentoSeguro(originais) {
     return mudou;
   }
 
+  // Lê o servidor, junta e grava. Com transação (v7.7.3), ler-juntar-gravar é uma
+  // operação só: se outro aparelho gravar no meio, o Firebase repete a junção com
+  // a versão nova em vez de um aparelho apagar o que o outro acabou de gravar.
   async function gravarLista(ref, payload, opts) {
     const path = ref.path;
-    const snap = await fb.getDoc(ref);               // falha se estiver sem internet
-    const remoto = snap.exists() ? (snap.data() || {}) : null;
-    let mudou = false;
-    if (remoto) {
-      const b = base[path];
-      const igualBase = b && estavel(b) === estavel(remoto);
-      if (!igualBase) {
-        mudou = juntar(path, payload, remoto);
-        if (mudou) console.info('ZLMotos: alterações de outro aparelho foram mantidas em', path);
+    let mudou = false, enviado = null;
+    const passo = remoto => {
+      if (remoto) {
+        const b = base[path];
+        const igualBase = b && estavel(b) === estavel(remoto);
+        if (!igualBase && juntar(path, payload, remoto)) {
+          mudou = true;
+          console.info('ZLMotos: alterações de outro aparelho foram mantidas em', path);
+        }
       }
+      // Fotografa o que vai para o servidor ANTES de esperar a resposta: enquanto
+      // a gravação viaja, a tela pode mudar o payload (ele é a lista viva).
+      enviado = copia(payload);
+      return enviado;
+    };
+    if (fb.runTransaction && fb.db) {
+      await fb.runTransaction(fb.db, async tx => {
+        const snap = await tx.get(ref);
+        tx.set(ref, passo(snap.exists() ? (snap.data() || {}) : null), opts || {});
+      });
+    } else {
+      const snap = await fb.getDoc(ref);               // falha se estiver sem internet
+      await fb.setDoc(ref, passo(snap.exists() ? (snap.data() || {}) : null), opts);
     }
-    // Fotografa o que vai para o servidor ANTES de esperar a resposta: enquanto
-    // a gravação viaja, a tela pode mudar o payload (ele é a lista viva).
-    const enviado = copia(payload);
-    await fb.setDoc(ref, enviado, opts);
     base[path] = enviado;
     if (mudou && typeof window._aposJuntarDados === 'function') {
       try { window._aposJuntarDados(path.split('/')[3]); } catch (e) { console.warn(e); }
@@ -183,6 +203,7 @@ export function instalarSalvamentoSeguro(originais) {
       throw e;
     });
     filas[path] = atual;
+    atual.then(() => { if (filas[path] === atual) delete filas[path]; }, () => { if (filas[path] === atual) delete filas[path]; });
     return atual;
   }
 
@@ -192,13 +213,24 @@ export function instalarSalvamentoSeguro(originais) {
     return snap;
   }
 
+  // A "base" (última versão do servidor que este aparelho conhece) só muda quando
+  // a tela realmente ADOTA o que chegou (adotar). Antes (até v7.7.2) ela mudava a
+  // cada aviso do servidor, mesmo quando a tela ignorava o aviso porque havia um
+  // lançamento esperando para ser salvo — e aí a gravação seguinte apagava o que o
+  // outro aparelho tinha acabado de lançar.
   function onSnapshotSeguro(ref, cb, err) {
     if (!ehLista(ref)) return fb.onSnapshot(ref, cb, err);
-    return fb.onSnapshot(ref, snap => {
-      const local = snap.metadata && snap.metadata.hasPendingWrites;
-      if (!local && snap.exists()) base[ref.path] = copia(snap.data());
-      cb(snap);
-    }, err || (e => console.warn('ZLMotos: listener parou', ref.path, e)));
+    return fb.onSnapshot(ref, cb, err || (e => console.warn('ZLMotos: listener parou', ref.path, e)));
+  }
+  function adotar(ref, dados) { if (ref && ref.path && dados) base[ref.path] = copia(dados); }
+  // Junta no que está na tela (payload vivo) o que chegou do servidor, sem gravar.
+  // Depois disso a versão do servidor passa a ser a base deste aparelho.
+  function incorporar(ref, payload, remoto) {
+    const path = ref.path, b = base[path];
+    if (b && estavel(b) === estavel(remoto)) return false;
+    juntar(path, payload, remoto);
+    base[path] = copia(remoto);
+    return true;
   }
 
   async function gravarPendentes() {
@@ -218,7 +250,8 @@ export function instalarSalvamentoSeguro(originais) {
   });
 
   return {
-    setDoc: setDocSeguro, getDoc: getDocSeguro, onSnapshot: onSnapshotSeguro,
+    setDoc: setDocSeguro, getDoc: getDocSeguro, onSnapshot: onSnapshotSeguro, adotar,
+    incorporar, base: ref => base[ref.path],
     pendentes: () => Object.keys(pendentes).length,
     gravarPendentes,
     gravarSubstituindo: async (ref, payload) => { await fb.setDoc(ref, payload); base[ref.path] = copia(payload); },
