@@ -120,7 +120,10 @@ document.getElementById('form-login').addEventListener('submit', async e => {
   const botao = document.getElementById('login-botao'), msg = document.getElementById('login-erro');
   botao.disabled = true; botao.textContent = 'Entrando…'; msg.hidden = true;
   try {
-    await entrar(document.getElementById('login-email').value.trim(), document.getElementById('login-senha').value);
+    const email = document.getElementById('login-email').value.trim(), senha = document.getElementById('login-senha').value;
+    await entrar(email, senha);
+    credApp = { email, senha };   // usado uma vez pra ligar o app do cliente com o mesmo login
+    if (window.zlAppCliente) { window.zlAppCliente.tentarLoginUnico(email, senha); credApp = null; }
   } catch (err) {
     msg.textContent = err.code === 'auth/too-many-requests' ? 'Muitas tentativas. Tente mais tarde.'
       : err.code === 'auth/network-request-failed' ? 'Sem conexão com a internet.' : 'E-mail ou senha incorretos.';
@@ -129,6 +132,7 @@ document.getElementById('form-login').addEventListener('submit', async e => {
 });
 
 let iniciado = false;
+let credApp = null;
 onAuthStateChanged(auth, async user => {
   if (user && !user.isAnonymous) {
     if (iniciado) return;
@@ -142,7 +146,7 @@ onAuthStateChanged(auth, async user => {
     await carregarTudo();
     // RS Socorro: carrega à parte; se falhar, o resto do sistema segue normal
     // App do cliente: carrega à parte; se falhar, o resto do sistema segue normal
-    import('./appcliente.js').then(m => { window.zlAppCliente = m; m.iniciarAppCliente(() => desenhar(false), a => orcamentos.aplicarAprovacaoDoApp(a).catch(e => console.warn('aprovação do app', e))); }).catch(e => console.warn('App do cliente indisponível', e));
+    import('./appcliente.js').then(m => { window.zlAppCliente = m; m.iniciarAppCliente(() => desenhar(false), a => orcamentos.aplicarAprovacaoDoApp(a).catch(e => console.warn('aprovação do app', e))); if (credApp) { m.tentarLoginUnico(credApp.email, credApp.senha); credApp = null; } }).catch(e => console.warn('App do cliente indisponível', e));
     import('./socorro.js').then(m => { window.zlSocorro = m; m.iniciarSocorro(() => desenhar(false)); }).catch(e => console.warn('RS Socorro indisponível', e));
     desenhar();
     iniciarNotificacoes();
@@ -156,6 +160,8 @@ onAuthStateChanged(auth, async user => {
 async function fazerSair(motivo) {
   try { await salvarAgora(); await salvamento.gravarPendentes(); } catch (e) {}
   pararTudo();
+  credApp = null;
+  try { if (window.zlAppCliente) await window.zlAppCliente.sairAppCliente(); } catch (e) {}
   fecharModal();
   await sair();
   document.getElementById('login-senha').value = '';

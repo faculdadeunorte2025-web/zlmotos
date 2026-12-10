@@ -117,6 +117,22 @@ export async function mandarParaApp(d) {
   return { id: ref.id, codigo };
 }
 
+// Pagou no sistema → moto entregue no app, com a garantia de 90 dias contando
+export async function marcarEntregue(id, valorFinal) {
+  const garantia = Timestamp.fromDate(new Date(Date.now() + 90 * 864e5));
+  await updateDoc(doc(db, 'atendimentos', id), {
+    status: 'entregue', entregueEm: serverTimestamp(), garantiaAte: garantia, valorFinal: Number(valorFinal) || 0,
+    historico: arrayUnion({ status: 'entregue', em: Timestamp.now(), texto: 'Moto entregue. Garantia de 90 dias.', por: APP.email })
+  });
+}
+
+// Login único: depois de entrar no sistema, tenta ligar o app com o mesmo e-mail/senha (se for diferente, fica pelo Ajustes)
+export async function tentarLoginUnico(email, senha) {
+  for (let i = 0; i < 40 && APP.estado === 'carregando'; i++) await new Promise(r => setTimeout(r, 250));
+  if (APP.estado !== 'desligado' || !email || !senha) return false;
+  try { await signInWithEmailAndPassword(auth, email, senha); return true; } catch (e) { return false; }
+}
+
 // O que o cliente decidiu: { aprovados: [itens], recusados: [itens] }
 export function decisaoDoCliente(a) {
   const itens = a.itens || [], dec = a.decisoes || {};
